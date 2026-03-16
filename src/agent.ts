@@ -15,7 +15,7 @@ export async function runAgent(
   const options: Parameters<typeof query>[0]["options"] = {
     model: "claude-sonnet-4-6",
     systemPrompt: SYSTEM_PROMPT,
-    maxTurns: 20,
+    maxTurns: 10,
     allowedTools: ["mcp__codeLibrarian__*"],
     env: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY },
     mcpServers: {

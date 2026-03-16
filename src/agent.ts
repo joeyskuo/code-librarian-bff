@@ -1,46 +1,86 @@
-import { query } from "@anthropic-ai/claude-agent-sdk";
+import Anthropic from "@anthropic-ai/sdk";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
+import { getMessages, setMessages } from "./redis";
 
+const MAX_TURNS = 10;
 const MCP_URL = process.env.MCP_URL ?? "http://localhost:4000/mcp";
 
-export interface AgentResult {
-  result: string;
-  sessionId: string;
+const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+
+async function createMcpClient(): Promise<Client> {
+  const client = new Client({ name: "code-librarian-bff", version: "1.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL(MCP_URL), {
+    requestInit: {
+      headers: { Authorization: `Bearer ${process.env.MCP_SECRET_TOKEN}` },
+    },
+  });
+  await client.connect(transport);
+  return client;
 }
 
-export async function runAgent(
-  prompt: string,
-  sessionId?: string,
-): Promise<AgentResult> {
-  const options: Parameters<typeof query>[0]["options"] = {
-    model: "claude-sonnet-4-6",
-    systemPrompt: SYSTEM_PROMPT,
-    maxTurns: 10,
-    allowedTools: ["mcp__codeLibrarian__*"],
-    env: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY },
-    mcpServers: {
-      codeLibrarian: {
-        type: "http",
-        url: MCP_URL,
-        headers: { Authorization: `Bearer ${process.env.MCP_SECRET_TOKEN}` },
-      },
-    },
-    ...(sessionId ? { resume: sessionId } : {}),
-  };
+export async function runAgent(prompt: string, conversationId: string): Promise<string> {
+  const messages = await getMessages(conversationId);
+  messages.push({ role: "user", content: prompt });
 
-  let capturedSessionId = sessionId ?? "";
-  let finalResult = "";
+  const mcpClient = await createMcpClient();
 
-  for await (const message of query({ prompt, options })) {
-    if (message.type === "system" && message.subtype === "init") {
-      capturedSessionId = message.session_id;
-      continue;
+  try {
+    const { tools: mcpTools } = await mcpClient.listTools();
+    const tools: Anthropic.Tool[] = mcpTools.map((tool) => ({
+      name: tool.name,
+      description: tool.description ?? "",
+      input_schema: tool.inputSchema as Anthropic.Tool["input_schema"],
+    }));
+
+    let finalResult = "";
+    let turns = 0;
+
+    while (turns < MAX_TURNS) {
+      const response = await anthropic.messages.create({
+        model: "claude-sonnet-4-6",
+        max_tokens: 8096,
+        system: SYSTEM_PROMPT,
+        tools,
+        messages,
+      });
+
+      messages.push({ role: "assistant", content: response.content });
+      turns++;
+
+      if (response.stop_reason === "end_turn") {
+        const textBlock = response.content.find((b): b is Anthropic.TextBlock => b.type === "text");
+        finalResult = textBlock?.text ?? "";
+        break;
+      }
+
+      if (response.stop_reason === "tool_use") {
+        const toolUseBlocks = response.content.filter(
+          (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
+        );
+
+        const toolResults: Anthropic.ToolResultBlockParam[] = await Promise.all(
+          toolUseBlocks.map(async (toolUse) => {
+            const result = await mcpClient.callTool({
+              name: toolUse.name,
+              arguments: toolUse.input as Record<string, unknown>,
+            });
+            return {
+              type: "tool_result" as const,
+              tool_use_id: toolUse.id,
+              content: JSON.stringify(result.content),
+            };
+          }),
+        );
+
+        messages.push({ role: "user", content: toolResults });
+      }
     }
 
-    if ("result" in message) {
-      finalResult = message.result;
-    }
+    await setMessages(conversationId, messages);
+    return finalResult;
+  } finally {
+    await mcpClient.close();
   }
-
-  return { result: finalResult, sessionId: capturedSessionId };
 }

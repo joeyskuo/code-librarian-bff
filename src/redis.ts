@@ -1,6 +1,7 @@
 import Redis from "ioredis";
+import type Anthropic from "@anthropic-ai/sdk";
 
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
+const SESSION_TTL_SECONDS = 60 * 60 * 2; // 2 hours
 
 export const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
   maxRetriesPerRequest: 5,
@@ -8,10 +9,11 @@ export const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379"
 
 redis.on("error", () => {}); // suppress unhandled error events; errors surface per-call
 
-export async function getAgentSessionId(conversationId: string): Promise<string | null> {
-  return redis.get(`session:${conversationId}`);
+export async function getMessages(conversationId: string): Promise<Anthropic.MessageParam[]> {
+  const data = await redis.get(`conversation:${conversationId}`);
+  return data ? JSON.parse(data) : [];
 }
 
-export async function setAgentSessionId(conversationId: string, agentSessionId: string): Promise<void> {
-  await redis.set(`session:${conversationId}`, agentSessionId, "EX", SESSION_TTL_SECONDS);
+export async function setMessages(conversationId: string, messages: Anthropic.MessageParam[]): Promise<void> {
+  await redis.set(`conversation:${conversationId}`, JSON.stringify(messages), "EX", SESSION_TTL_SECONDS);
 }

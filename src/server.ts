@@ -1,7 +1,6 @@
 import "dotenv/config";
 import express, { Request, Response } from "express";
 import { runAgent } from "./agent";
-import { getAgentSessionId, setAgentSessionId } from "./redis";
 
 for (const key of ["ANTHROPIC_API_KEY", "MCP_URL", "MCP_SECRET_TOKEN"]) {
   if (!process.env[key]) throw new Error(`Missing required env var: ${key}`);
@@ -20,17 +19,10 @@ app.post("/agent", async (req: Request, res: Response) => {
     return;
   }
 
+  const resolvedConversationId = conversationId ?? crypto.randomUUID();
+
   try {
-    const resolvedConversationId = conversationId ?? crypto.randomUUID();
-
-    const agentSessionId = conversationId
-      ? await getAgentSessionId(conversationId)
-      : null;
-
-    const { result, sessionId: newAgentSessionId } = await runAgent(prompt, agentSessionId ?? undefined);
-
-    await setAgentSessionId(resolvedConversationId, newAgentSessionId);
-
+    const result = await runAgent(prompt, resolvedConversationId);
     res.json({ result, conversationId: resolvedConversationId });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

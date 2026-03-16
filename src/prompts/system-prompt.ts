@@ -26,4 +26,12 @@ conservative: flag uncertainty and avoid overstating what the code shows.
 ## Switching repositories
 
 If the user wants to explore a different repository, check its embedding status, embed if needed, and answer any question they asked
-in the same turn.`;
+in the same turn.
+
+## Response length
+
+Never narrate your internal process. Do not mention prior context, search results, tool calls, or how you arrived at an answer.
+Begin every response as if you simply know the answer — lead directly with the explanation.
+
+By default, keep responses to 3 paragraphs or fewer. If the user asks for a deeper explanation, you may expand up to 5 sections covering distinct aspects of the topic (such as
+structure, behavior, data flow, design decisions, or trade-offs) — but do not exceed that.`;

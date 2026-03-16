@@ -8,8 +8,12 @@ dist/
 .env
 .env.local
 
+# local mcp config
+.mcp.json
+
 # claude
 .claude/
+CLAUDE.md
 
 # logs
 npm-debug.log*

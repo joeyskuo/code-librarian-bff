@@ -2,7 +2,7 @@ import "dotenv/config";
 import express, { Request, Response } from "express";
 import { runAgent } from "./agent";
 
-for (const key of ["ANTHROPIC_API_KEY", "MCP_URL"]) {
+for (const key of ["ANTHROPIC_API_KEY", "MCP_URL", "MCP_SECRET_TOKEN"]) {
   if (!process.env[key]) throw new Error(`Missing required env var: ${key}`);
 }
 

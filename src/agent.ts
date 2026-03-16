@@ -1,4 +1,5 @@
 import { query } from "@anthropic-ai/claude-agent-sdk";
+import { SYSTEM_PROMPT } from "./prompts/system-prompt";
 
 const MCP_URL = process.env.MCP_URL ?? "http://localhost:4000/mcp";
 
@@ -12,14 +13,16 @@ export async function runAgent(
   sessionId?: string,
 ): Promise<AgentResult> {
   const options: Parameters<typeof query>[0]["options"] = {
-    model: "claude-opus-4-6",
+    model: "claude-sonnet-4-6",
+    systemPrompt: SYSTEM_PROMPT,
     maxTurns: 20,
+    allowedTools: ["mcp__codeLibrarian__*"],
+    env: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY },
     mcpServers: {
       codeLibrarian: {
         type: "http",
         url: MCP_URL,
-        // Add auth headers here if needed:
-        // headers: { Authorization: `Bearer ${process.env.MCP_API_KEY}` },
+        headers: { Authorization: `Bearer ${process.env.MCP_SECRET_TOKEN}` },
       },
     },
     ...(sessionId ? { resume: sessionId } : {}),

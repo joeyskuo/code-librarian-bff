@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
-import { getMessages, setMessages } from "./redis";
+import { getMessages, setMessages, isOverBudget, recordUsage } from "./redis";
 
 const MAX_TURNS = 10;
 const MCP_URL = process.env.MCP_URL ?? "http://localhost:4000/mcp";
@@ -20,7 +20,14 @@ async function createMcpClient(): Promise<Client> {
   return client;
 }
 
+export const BUDGET_EXCEEDED_MESSAGE =
+  "I'm sorry, the weekly usage limit has been reached. Please try again on Monday.";
+
 export async function runAgent(prompt: string, conversationId: string): Promise<string> {
+  if (await isOverBudget()) {
+    return BUDGET_EXCEEDED_MESSAGE;
+  }
+
   const messages = await getMessages(conversationId);
   messages.push({ role: "user", content: prompt });
 
@@ -47,6 +54,12 @@ export async function runAgent(prompt: string, conversationId: string): Promise<
       });
 
       messages.push({ role: "assistant", content: response.content });
+      await recordUsage(
+        response.usage.input_tokens,
+        response.usage.output_tokens,
+        response.usage.cache_creation_input_tokens ?? 0,
+        response.usage.cache_read_input_tokens ?? 0,
+      );
       turns++;
 
       if (response.stop_reason === "end_turn") {

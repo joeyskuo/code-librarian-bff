@@ -1,7 +1,7 @@
 import "dotenv/config";
 import cors from "cors";
 import express, { Request, Response } from "express";
-import { runAgent, runAgentStream } from "./agent";
+import { runAgentStream } from "./agent";
 
 for (const key of ["ANTHROPIC_API_KEY", "MCP_URL", "MCP_SECRET_TOKEN"]) {
   if (!process.env[key]) throw new Error(`Missing required env var: ${key}`);
@@ -14,26 +14,7 @@ app.use(express.json());
 
 const PORT = process.env.PORT ?? 3000;
 
-app.post("/agent", async (req: Request, res: Response) => {
-  const { prompt, conversationId } = req.body as { prompt: string; conversationId?: string };
-
-  if (!prompt) {
-    res.status(400).json({ error: "prompt is required" });
-    return;
-  }
-
-  const resolvedConversationId = conversationId ?? crypto.randomUUID();
-
-  try {
-    const result = await runAgent(prompt, resolvedConversationId);
-    res.json({ result, conversationId: resolvedConversationId });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    res.status(500).json({ error: message });
-  }
-});
-
-app.post("/agent/stream", async (req: Request, res: Response) => {
+app.post("/agent/stream",async (req: Request, res: Response) => {
   const { prompt, conversationId } = req.body as { prompt: string; conversationId?: string };
 
   if (!prompt) {

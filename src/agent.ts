@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
 import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult } from "./redis";
-import { QueryResult, rerankResults, RankedResult } from "./rerank";
+import { QueryResult, RankedResult, rerankResults } from "./rerank";
 import { logger } from "./logger";
 
 const MAX_TURNS = 10;
@@ -58,6 +58,24 @@ function deduplicateResults(results: QueryResult[]): QueryResult[] {
   });
 }
 
+function buildRankedContext(results: RankedResult[]): string {
+  const sections = results.map((r, i) => {
+    const highlights = r.highlights
+      .map(h => `    - Lines ${h.start_line}–${h.end_line}: ${h.description}`)
+      .join("\n");
+    return [
+      `${i + 1}. **${r.filename}** (lines ${r.start_line}–${r.end_line})`,
+      `   ${r.relevance}`,
+      highlights ? `   Highlights:\n${highlights}` : "",
+    ].filter(Boolean).join("\n");
+  }).join("\n\n");
+
+  return (
+    `The following are the most relevant code sections, ranked by relevance to the question:\n\n${sections}\n\n` +
+    `Please answer the user's question based on these results.`
+  );
+}
+
 export const BUDGET_EXCEEDED_MESSAGE =
   "I'm sorry, the weekly usage limit has been reached. Please try again on Monday.";
 
@@ -102,6 +120,8 @@ export async function runAgentStream(
     const ONE_TIME_TOOLS = new Set(["check_repository_status"]);
     let enrichedQuery: string | undefined;
     const allQueryResults: QueryResult[] = [];
+    // true once reranked results have been injected and Claude should give its final answer
+    let inFinalPhase = false;
 
     let turns = 0;
 
@@ -114,17 +134,47 @@ export async function runAgentStream(
         messages,
       });
 
-      stream.on("text", onDelta);
+      // Buffer text; stream live only in the final phase so Claude's intermediate
+      // reasoning/tool-calling turns are not sent to the client prematurely.
+      let turnText = "";
+      stream.on("text", text => {
+        turnText += text;
+        if (inFinalPhase) onDelta(text);
+      });
 
       const response = await stream.finalMessage();
-
       messages.push({ role: "assistant", content: response.content });
       const { input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens } = response.usage;
       await recordUsage(conversationId, input_tokens, output_tokens, cache_creation_input_tokens ?? 0, cache_read_input_tokens ?? 0);
       logger.info({ conversationId, turn: turns + 1, input_tokens, output_tokens, stop_reason: response.stop_reason }, "Claude response");
       turns++;
 
-      if (response.stop_reason === "end_turn") break;
+      if (response.stop_reason === "end_turn") {
+        if (!inFinalPhase && allQueryResults.length > 0) {
+          // Rerank all accumulated results, inject context, then loop for the true final response
+          const query = enrichedQuery ?? prompt;
+          const deduped = deduplicateResults(allQueryResults);
+          logger.info({ conversationId, total: allQueryResults.length, deduped: deduped.length }, "Batch reranking");
+          try {
+            const ranked = await rerankResults(query, deduped, conversationId);
+            onSources(query, ranked);
+            messages.push({ role: "user", content: buildRankedContext(ranked) });
+            inFinalPhase = true;
+            onStatus("Generating response…");
+            // Continue loop — next turn is the real final answer
+          } catch (err) {
+            logger.warn({ conversationId, err: String(err) }, "Batch rerank failed, using Claude interim response");
+            // Fall back to whatever Claude said before reranking
+            if (turnText) onDelta(turnText);
+            break;
+          }
+        } else {
+          // Either already in final phase (streamed live) or no queries were made (direct answer)
+          if (!inFinalPhase && turnText) onDelta(turnText);
+          break;
+        }
+        continue;
+      }
 
       if (response.stop_reason === "tool_use") {
         onStatus("Searching codebase…");
@@ -184,7 +234,7 @@ export async function runAgentStream(
               await setCachedToolResult(conversationId, toolUse.name, JSON.stringify(result.content));
             }
 
-            // Accumulate query results for batch rerank after loop
+            // Accumulate query results for batch rerank after search phase
             if (toolUse.name === "query_repository_code") {
               try {
                 const text = (result.content as { type: string; text: string }[])
@@ -205,19 +255,6 @@ export async function runAgentStream(
         );
 
         messages.push({ role: "user", content: toolResults });
-      }
-    }
-
-    // Batch rerank all accumulated query results after the agent loop
-    if (allQueryResults.length > 0) {
-      const query = enrichedQuery ?? prompt;
-      const deduped = deduplicateResults(allQueryResults);
-      logger.info({ conversationId, total: allQueryResults.length, deduped: deduped.length }, "Batch reranking");
-      try {
-        const ranked = await rerankResults(query, deduped, conversationId);
-        onSources(query, ranked);
-      } catch (err) {
-        logger.warn({ conversationId, err: String(err) }, "Batch rerank failed");
       }
     }
 

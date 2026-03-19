@@ -34,6 +34,7 @@ export const worker = new Worker<AgentJobData>(
         job.data.conversationId,
         (text) => emitter.emit("delta", text),
         (text) => emitter.emit("status", text),
+        (results) => emitter.emit("sources", results),
       );
       emitter.emit("done", job.data.conversationId);
     } catch (err) {

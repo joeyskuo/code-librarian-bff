@@ -62,21 +62,24 @@ app.post("/agent/stream", async (req: Request, res: Response) => {
     emitter = jobEmitters.get(jobId)!;
   }
 
-  const onDelta = (text: string) => send({ type: "delta", text });
-  const onStatus = (text: string) => send({ type: "status", text });
-  const onDone = (convId: string) => { send({ type: "done", conversationId: convId }); res.end(); };
-  const onError = (msg: string) => { send({ type: "error", text: msg }); res.end(); };
+  const onDelta   = (text: string) => send({ type: "delta", text });
+  const onStatus  = (text: string) => send({ type: "status", text });
+  const onSources = (results: unknown) => send({ type: "sources", results });
+  const onDone    = (convId: string) => { send({ type: "done", conversationId: convId }); res.end(); };
+  const onError   = (msg: string)    => { send({ type: "error", text: msg }); res.end(); };
 
-  emitter.on("delta", onDelta);
-  emitter.on("status", onStatus);
-  emitter.on("done", onDone);
-  emitter.on("error", onError);
+  emitter.on("delta",   onDelta);
+  emitter.on("status",  onStatus);
+  emitter.on("sources", onSources);
+  emitter.on("done",    onDone);
+  emitter.on("error",   onError);
 
   req.on("close", () => {
-    emitter.off("delta", onDelta);
-    emitter.off("status", onStatus);
-    emitter.off("done", onDone);
-    emitter.off("error", onError);
+    emitter.off("delta",   onDelta);
+    emitter.off("status",  onStatus);
+    emitter.off("sources", onSources);
+    emitter.off("done",    onDone);
+    emitter.off("error",   onError);
   });
 });
 

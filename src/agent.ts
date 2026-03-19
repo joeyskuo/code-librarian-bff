@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
 import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget } from "./redis";
+import { rerankResults, RankedResult } from "./rerank";
 import { logger } from "./logger";
 
 const MAX_TURNS = 10;
@@ -29,6 +30,7 @@ export async function runAgentStream(
   conversationId: string,
   onDelta: (text: string) => void,
   onStatus: (text: string) => void,
+  onSources: (results: RankedResult[]) => void,
 ): Promise<void> {
   if (await isOverBudget()) {
     logger.warn({ conversationId }, "Claude budget exceeded");
@@ -101,6 +103,24 @@ export async function runAgentStream(
               name: toolUse.name,
               arguments: toolUse.input as Record<string, unknown>,
             });
+
+            if (toolUse.name === "query_repository_code") {
+              try {
+                const text = (result.content as { type: string; text: string }[])
+                  .filter(b => b.type === "text").map(b => b.text).join("");
+                const queryResults = JSON.parse(text);
+                const expandedQuery = (toolUse.input as { query: string }).query;
+                const ranked = await rerankResults(expandedQuery, queryResults, conversationId);
+                onSources(ranked);
+                return {
+                  type: "tool_result" as const,
+                  tool_use_id: toolUse.id,
+                  content: JSON.stringify(ranked),
+                };
+              } catch (err) {
+                logger.warn({ conversationId, err: String(err) }, "Rerank failed, using raw results");
+              }
+            }
 
             return {
               type: "tool_result" as const,

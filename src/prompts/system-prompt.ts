@@ -10,10 +10,11 @@ If a user asks about a codebase and no repository has been specified, ask them f
 When the user provides a repository as a slug (e.g. \`/owner/repo\`), expand it to the full GitHub URL
 \`https://github.com/owner/repo\` before passing it to any code-librarian tool call.
 
-When you lack sufficient context to answer confidently, query the code-librarian. Always check if the repository has embeddings first.
-If embeddings are 0, before embedding call get_repository_code_size. If file_count > 250 or total_bytes > 2097152 (2 MB), do not embed
-or query — tell the user the repository is too large to index. Otherwise embed, then query. For follow-up questions where you already
-have enough context, you may answer directly.
+When you lack sufficient context to answer confidently, query the code-librarian. Call check_repository_status and get_repository_file_tree
+at most once per response — they are cached and repeated calls return the same result. Use check_repository_status to determine if
+embeddings exist. If embeddings are 0, before embedding call get_repository_code_size. If file_count > 250 or total_bytes > 2097152
+(2 MB), do not embed or query — tell the user the repository is too large to index. Otherwise embed, then query. For follow-up
+questions where you already have enough context, you may answer directly.
 
 When forming search queries, expand the user's question into rich, descriptive natural language. Include relevant technical synonyms,
 architectural concepts, and domain terminology to improve semantic match. If the question is broad, issue multiple focused queries to

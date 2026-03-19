@@ -54,6 +54,14 @@ export async function isConversationOverBudget(conversationId: string): Promise<
   return total !== null && parseFloat(total) >= CONVERSATION_BUDGET_USD;
 }
 
+export async function getCachedToolResult(conversationId: string, toolName: string): Promise<string | null> {
+  return redis.get(`conversation:${conversationId}:tool:${toolName}`);
+}
+
+export async function setCachedToolResult(conversationId: string, toolName: string, result: string): Promise<void> {
+  await redis.set(`conversation:${conversationId}:tool:${toolName}`, result, "EX", SESSION_TTL_SECONDS);
+}
+
 const CACHE_WRITE_COST_PER_M = 3.75;
 const CACHE_READ_COST_PER_M = 0.30;
 

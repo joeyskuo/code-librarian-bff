@@ -24,7 +24,6 @@ export interface RankedResult {
   filename: string;
   file_path: string;
   file_url: string;
-  content: string;
   start_line: number;
   end_line: number;
   relevance: string;
@@ -50,7 +49,6 @@ const rerankTool: Anthropic.Tool = {
             filename:   { type: "string" },
             file_path:  { type: "string" },
             file_url:   { type: "string" },
-            content:    { type: "string" },
             start_line: { type: "integer", description: "start_line value from the input result" },
             end_line:   { type: "integer", description: "end_line value from the input result" },
             relevance:  { type: "string", description: "One sentence describing why this result is relevant to the query" },
@@ -62,13 +60,13 @@ const rerankTool: Anthropic.Tool = {
                 properties: {
                   start_line:  { type: "integer", description: "Absolute start line in the file" },
                   end_line:    { type: "integer", description: "Absolute end line in the file" },
-                  description: { type: "string",  description: "One sentence describing why these lines are relevant" },
+                  description: { type: "string",  description: "Two sentences describing why these lines are relevant" },
                 },
                 required: ["start_line", "end_line", "description"],
               },
             },
           },
-          required: ["filename", "file_path", "file_url", "content", "start_line", "end_line", "relevance", "highlights"],
+          required: ["filename", "file_path", "file_url", "start_line", "end_line", "relevance", "highlights"],
         },
       },
     },
@@ -81,7 +79,7 @@ export async function rerankResults(
   results: QueryResult[],
   conversationId: string,
 ): Promise<RankedResult[]> {
-  if (results.length <= 5) return results.map(r => ({ ...r, relevance: "", highlights: [] }));
+  if (results.length <= 5) return results.map(({ content: _c, similarity: _s, ...r }) => ({ ...r, relevance: "", highlights: [] }));
 
   const resultsText = results
     .map((r, i) => `[${i + 1}] ${r.filename} lines ${r.start_line}-${r.end_line} (similarity: ${r.similarity.toFixed(3)})\n${r.content}`)
@@ -103,7 +101,7 @@ export async function rerankResults(
   const toolUse = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
   if (!toolUse) {
     logger.warn({ conversationId }, "Rerank: no tool use in response, using top 5 by similarity");
-    return results.slice(0, 5).map(r => ({ ...r, relevance: "", highlights: [] }));
+    return results.slice(0, 5).map(({ content: _c, similarity: _s, ...r }) => ({ ...r, relevance: "", highlights: [] }));
   }
 
   const { results: ranked } = toolUse.input as { results: RankedResult[] };

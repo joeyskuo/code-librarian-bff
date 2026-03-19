@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
-import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget } from "./redis";
+import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult } from "./redis";
 import { rerankResults, RankedResult } from "./rerank";
 import { logger } from "./logger";
 
@@ -57,7 +57,9 @@ export async function runAgentStream(
       input_schema: tool.inputSchema as Anthropic.Tool["input_schema"],
     }));
 
-    let turns = 0;
+    const ONE_TIME_TOOLS = new Set(["check_repository_status", "get_repository_file_tree"]);
+
+  let turns = 0;
 
     while (turns < MAX_TURNS) {
       const stream = anthropic.messages.stream({
@@ -98,11 +100,23 @@ export async function runAgentStream(
               };
             }
 
+            if (ONE_TIME_TOOLS.has(toolUse.name)) {
+              const cached = await getCachedToolResult(conversationId, toolUse.name);
+              if (cached !== null) {
+                logger.info({ conversationId, tool: toolUse.name }, "Tool call (cached)");
+                return { type: "tool_result" as const, tool_use_id: toolUse.id, content: cached };
+              }
+            }
+
             logger.info({ conversationId, tool: toolUse.name }, "Tool call");
             const result = await mcpClient.callTool({
               name: toolUse.name,
               arguments: toolUse.input as Record<string, unknown>,
             });
+
+            if (ONE_TIME_TOOLS.has(toolUse.name)) {
+              await setCachedToolResult(conversationId, toolUse.name, JSON.stringify(result.content));
+            }
 
             if (toolUse.name === "query_repository_code") {
               try {

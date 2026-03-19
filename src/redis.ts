@@ -47,10 +47,18 @@ export async function isEmbedOverBudget(): Promise<boolean> {
   return total !== null && parseFloat(total) >= EMBED_WEEKLY_BUDGET_USD;
 }
 
+const CONVERSATION_BUDGET_USD = 0.50;
+
+export async function isConversationOverBudget(conversationId: string): Promise<boolean> {
+  const total = await redis.get(`conversation:${conversationId}:cost`);
+  return total !== null && parseFloat(total) >= CONVERSATION_BUDGET_USD;
+}
+
 const CACHE_WRITE_COST_PER_M = 3.75;
 const CACHE_READ_COST_PER_M = 0.30;
 
 export async function recordUsage(
+  conversationId: string,
   inputTokens: number,
   outputTokens: number,
   cacheWriteTokens = 0,
@@ -61,11 +69,14 @@ export async function recordUsage(
     (outputTokens / 1_000_000) * OUTPUT_COST_PER_M +
     (cacheWriteTokens / 1_000_000) * CACHE_WRITE_COST_PER_M +
     (cacheReadTokens / 1_000_000) * CACHE_READ_COST_PER_M;
-  const ttl = await redis.ttl(WEEKLY_BUDGET_KEY);
+
+  const weeklyTtl = await redis.ttl(WEEKLY_BUDGET_KEY);
   const pipeline = redis.pipeline();
   pipeline.incrbyfloat(WEEKLY_BUDGET_KEY, cost);
-  if (ttl < 0) {
+  if (weeklyTtl < 0) {
     pipeline.expire(WEEKLY_BUDGET_KEY, secondsUntilNextMonday());
   }
+  pipeline.incrbyfloat(`conversation:${conversationId}:cost`, cost);
+  pipeline.expire(`conversation:${conversationId}:cost`, SESSION_TTL_SECONDS);
   await pipeline.exec();
 }

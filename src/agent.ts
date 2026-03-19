@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
-import { getMessages, setMessages, isOverBudget, recordUsage, isEmbedOverBudget } from "./redis";
+import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget } from "./redis";
 import { logger } from "./logger";
 
 const MAX_TURNS = 10;
@@ -36,6 +36,12 @@ export async function runAgentStream(
     return;
   }
 
+  if (await isConversationOverBudget(conversationId)) {
+    logger.warn({ conversationId }, "Conversation budget exceeded");
+    onDelta("I'm sorry, this conversation has reached its usage limit. Please start a new conversation.");
+    return;
+  }
+
   const messages = await getMessages(conversationId);
   messages.push({ role: "user", content: prompt });
 
@@ -66,7 +72,7 @@ export async function runAgentStream(
 
       messages.push({ role: "assistant", content: response.content });
       const { input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens } = response.usage;
-      await recordUsage(input_tokens, output_tokens, cache_creation_input_tokens ?? 0, cache_read_input_tokens ?? 0);
+      await recordUsage(conversationId, input_tokens, output_tokens, cache_creation_input_tokens ?? 0, cache_read_input_tokens ?? 0);
       logger.info({ conversationId, turn: turns + 1, input_tokens, output_tokens, stop_reason: response.stop_reason }, "Claude response");
       turns++;
 

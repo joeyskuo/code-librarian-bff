@@ -58,6 +58,21 @@ function deduplicateResults(results: QueryResult[]): QueryResult[] {
   });
 }
 
+function mergeByFile(results: RankedResult[]): RankedResult[] {
+  const map = new Map<string, RankedResult>();
+  for (const r of results) {
+    const existing = map.get(r.file_path);
+    if (!existing) {
+      map.set(r.file_path, { ...r, highlights: [...r.highlights] });
+    } else {
+      existing.start_line = Math.min(existing.start_line, r.start_line);
+      existing.end_line = Math.max(existing.end_line, r.end_line);
+      existing.highlights.push(...r.highlights);
+    }
+  }
+  return Array.from(map.values());
+}
+
 function buildRankedContext(results: RankedResult[]): string {
   const sections = results.map((r, i) => {
     const highlights = r.highlights
@@ -157,8 +172,9 @@ export async function runAgentStream(
           logger.info({ conversationId, total: allQueryResults.length, deduped: deduped.length }, "Batch reranking");
           try {
             const ranked = await rerankResults(query, deduped, conversationId);
-            onSources(query, ranked);
-            messages.push({ role: "user", content: buildRankedContext(ranked) });
+            const merged = mergeByFile(ranked);
+            onSources(query, merged);
+            messages.push({ role: "user", content: buildRankedContext(merged) });
             inFinalPhase = true;
             onStatus("Generating response…");
             // Continue loop — next turn is the real final answer

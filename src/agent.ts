@@ -22,6 +22,19 @@ async function createMcpClient(): Promise<Client> {
   return client;
 }
 
+const finalizeResponseTool: Anthropic.Tool = {
+  name: "finalize_response",
+  description:
+    "Call this after all searches are complete. Triggers ranking of all collected results and returns " +
+    "the most relevant code sections. You must call this before writing your answer — do not respond to " +
+    "the user until you have received the ranked results from this tool.",
+  input_schema: {
+    type: "object" as const,
+    properties: {},
+    required: [],
+  },
+};
+
 const prepareSearchTool: Anthropic.Tool = {
   name: "prepare_search",
   description:
@@ -86,11 +99,7 @@ function buildRankedContext(results: RankedResult[], enrichedQuery: string): str
   }).join("\n\n");
 
   return (
-    `[Automated rerank complete — this is a system-generated message, not user input]\n\n` +
-    `All searches are done. The results have been ranked by relevance. ` +
-    `The following are the most relevant code sections:\n\n${sections}\n\n` +
-    `The question being answered: "${enrichedQuery}"\n\n` +
-    `Answer the user's question now based on the above results.`
+    `Ranked results for: "${enrichedQuery}"\n\n${sections}`
   );
 }
 
@@ -133,6 +142,7 @@ export async function runAgentStream(
           input_schema: tool.inputSchema as Anthropic.Tool["input_schema"],
         })),
       prepareSearchTool,
+      finalizeResponseTool,
     ];
 
     const ONE_TIME_TOOLS = new Set(["check_repository_status"]);
@@ -169,17 +179,15 @@ export async function runAgentStream(
       turns++;
 
       if (response.stop_reason === "end_turn") {
-        if (!inFinalPhase && !hasReranked && allQueryResults.length > 0) {
+        // Fallback: Claude ended without calling finalize_response but had query results.
+        // Rerank and inject, then loop for one final response turn.
+        if (!hasReranked && allQueryResults.length > 0) {
           hasReranked = true;
-          // Replace the premature end_turn response with a neutral placeholder so Claude
-          // doesn't reference it as "my previous answer" in the final turn.
           messages.pop();
           messages.push({ role: "assistant", content: [{ type: "text", text: "Searches complete." }] });
-
-          // Rerank all accumulated results, inject context, then loop for the true final response
           const query = enrichedQuery ?? prompt;
           const deduped = deduplicateResults(allQueryResults);
-          logger.info({ conversationId, total: allQueryResults.length, deduped: deduped.length }, "Batch reranking");
+          logger.warn({ conversationId, total: deduped.length }, "finalize_response not called — falling back to end_turn rerank");
           try {
             onStatus("Batching results…");
             onStatus("Reranking…");
@@ -189,17 +197,14 @@ export async function runAgentStream(
             messages.push({ role: "user", content: buildRankedContext(merged, query) });
             inFinalPhase = true;
             onStatus("Generating response…");
-            // Continue loop — next turn is the real final answer
           } catch (err) {
-            logger.warn({ conversationId, err: String(err) }, "Batch rerank failed, using Claude interim response");
-            // Fall back: restore the real assistant message and emit it
+            logger.warn({ conversationId, err: String(err) }, "Fallback rerank failed, emitting interim response");
             messages.pop();
             messages.push({ role: "assistant", content: response.content });
             if (turnText) onDelta(turnText);
             break;
           }
         } else {
-          // Either already in final phase (streamed live) or no queries were made (direct answer)
           if (!inFinalPhase && turnText) onDelta(turnText);
           break;
         }
@@ -250,6 +255,35 @@ export async function runAgentStream(
               }
 
               return { type: "tool_result" as const, tool_use_id: toolUse.id, content: fileTree };
+            }
+
+            // finalize_response: rerank all accumulated results and return them as tool result
+            if (toolUse.name === "finalize_response" && !hasReranked) {
+              hasReranked = true;
+              const query = enrichedQuery ?? prompt;
+              const deduped = deduplicateResults(allQueryResults);
+              logger.info({ conversationId, total: allQueryResults.length, deduped: deduped.length }, "Batch reranking");
+              onStatus("Batching results…");
+              onStatus("Reranking…");
+              try {
+                const ranked = await rerankResults(query, deduped, conversationId);
+                const merged = mergeByFile(ranked);
+                onSources(prompt, query, merged);
+                inFinalPhase = true;
+                onStatus("Generating response…");
+                return {
+                  type: "tool_result" as const,
+                  tool_use_id: toolUse.id,
+                  content: buildRankedContext(merged, query),
+                };
+              } catch (err) {
+                logger.warn({ conversationId, err: String(err) }, "Rerank failed in finalize_response");
+                return {
+                  type: "tool_result" as const,
+                  tool_use_id: toolUse.id,
+                  content: "Reranking failed. Answer based on the search results you already have.",
+                };
+              }
             }
 
             if (toolUse.name === "query_repository_code") {

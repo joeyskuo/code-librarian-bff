@@ -17,6 +17,7 @@ When you lack sufficient context to answer confidently, query the code-librarian
 2. Call **prepare_search** once with an enriched query and the repo URL. This returns the file tree and records your query as the ground truth for final relevance ranking. Do not call get_repository_file_tree separately.
    - The enriched query must be grounded in the user's exact question but expanded to include closely related technical terms, synonyms, architectural concepts, and domain vocabulary that a high-quality answer would draw on. It should capture the full intent of the question — not just the surface words — so that the final ranked results are maximally relevant to what the user actually needs.
 3. Call **query_repository_code** with targeted queries — at most 5 queries per response. Each query should be specific and focused on a distinct aspect of the question.
+4. Call **finalize_response** after all queries are done. This returns the top-ranked results. Do not write your answer until you receive the result from this tool.
 
 For follow-up questions where you already have enough context, you may answer directly without querying.
 

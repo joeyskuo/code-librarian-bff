@@ -73,7 +73,7 @@ function mergeByFile(results: RankedResult[]): RankedResult[] {
   return Array.from(map.values());
 }
 
-function buildRankedContext(results: RankedResult[]): string {
+function buildRankedContext(results: RankedResult[], enrichedQuery: string): string {
   const sections = results.map((r, i) => {
     const highlights = r.highlights
       .map(h => `    - Lines ${h.start_line}–${h.end_line}: ${h.description}`)
@@ -86,8 +86,11 @@ function buildRankedContext(results: RankedResult[]): string {
   }).join("\n\n");
 
   return (
-    `The following are the most relevant code sections, ranked by relevance to the question:\n\n${sections}\n\n` +
-    `Please answer the user's question based on these results.`
+    `[Automated rerank complete — this is a system-generated message, not user input]\n\n` +
+    `All searches are done. The results have been ranked by relevance. ` +
+    `The following are the most relevant code sections:\n\n${sections}\n\n` +
+    `The question being answered: "${enrichedQuery}"\n\n` +
+    `Answer the user's question now based on the above results.`
   );
 }
 
@@ -166,6 +169,11 @@ export async function runAgentStream(
 
       if (response.stop_reason === "end_turn") {
         if (!inFinalPhase && allQueryResults.length > 0) {
+          // Replace the premature end_turn response with a neutral placeholder so Claude
+          // doesn't reference it as "my previous answer" in the final turn.
+          messages.pop();
+          messages.push({ role: "assistant", content: [{ type: "text", text: "Searches complete." }] });
+
           // Rerank all accumulated results, inject context, then loop for the true final response
           const query = enrichedQuery ?? prompt;
           const deduped = deduplicateResults(allQueryResults);
@@ -174,13 +182,15 @@ export async function runAgentStream(
             const ranked = await rerankResults(query, deduped, conversationId);
             const merged = mergeByFile(ranked);
             onSources(query, merged);
-            messages.push({ role: "user", content: buildRankedContext(merged) });
+            messages.push({ role: "user", content: buildRankedContext(merged, query) });
             inFinalPhase = true;
             onStatus("Generating response…");
             // Continue loop — next turn is the real final answer
           } catch (err) {
             logger.warn({ conversationId, err: String(err) }, "Batch rerank failed, using Claude interim response");
-            // Fall back to whatever Claude said before reranking
+            // Fall back: restore the real assistant message and emit it
+            messages.pop();
+            messages.push({ role: "assistant", content: response.content });
             if (turnText) onDelta(turnText);
             break;
           }

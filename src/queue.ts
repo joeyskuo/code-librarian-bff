@@ -1,0 +1,48 @@
+import { Queue, Worker } from "bullmq";
+import { createHash } from "crypto";
+import { EventEmitter } from "events";
+import { runAgentStream } from "./agent";
+import { logger } from "./logger";
+
+interface AgentJobData {
+  prompt: string;
+  conversationId: string;
+}
+
+const connection = { url: process.env.REDIS_URL ?? "redis://localhost:6379" };
+
+export const agentQueue = new Queue<AgentJobData>("agent", { connection });
+
+export const jobEmitters = new Map<string, EventEmitter>();
+
+export function makeJobId(conversationId: string, prompt: string): string {
+  return createHash("sha256").update(`${conversationId}:${prompt}`).digest("hex").slice(0, 16);
+}
+
+export const worker = new Worker<AgentJobData>(
+  "agent",
+  async (job) => {
+    const emitter = jobEmitters.get(job.id!);
+    if (!emitter) {
+      logger.warn({ jobId: job.id }, "No emitter found, skipping job");
+      return;
+    }
+
+    try {
+      await runAgentStream(
+        job.data.prompt,
+        job.data.conversationId,
+        (text) => emitter.emit("delta", text),
+        (text) => emitter.emit("status", text),
+      );
+      emitter.emit("done", job.data.conversationId);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      logger.error({ jobId: job.id, err: message }, "Job failed");
+      emitter.emit("error", message);
+    } finally {
+      jobEmitters.delete(job.id!);
+    }
+  },
+  { connection, concurrency: 10 },
+);

@@ -1,7 +1,8 @@
 import "dotenv/config";
 import cors from "cors";
 import express, { Request, Response } from "express";
-import { runAgentStream } from "./agent";
+import { EventEmitter } from "events";
+import { agentQueue, jobEmitters, makeJobId } from "./queue";
 import { logger } from "./logger";
 
 for (const key of ["ANTHROPIC_API_KEY", "MCP_URL", "MCP_SECRET_TOKEN"]) {
@@ -15,7 +16,7 @@ app.use(express.json());
 
 const PORT = process.env.PORT ?? 3000;
 
-app.post("/agent/stream",async (req: Request, res: Response) => {
+app.post("/agent/stream", async (req: Request, res: Response) => {
   const { prompt, conversationId } = req.body as { prompt: string; conversationId?: string };
 
   if (!prompt) {
@@ -24,8 +25,10 @@ app.post("/agent/stream",async (req: Request, res: Response) => {
   }
 
   const resolvedConversationId = conversationId ?? crypto.randomUUID();
+  const jobId = makeJobId(resolvedConversationId, prompt);
+  const isDuplicate = jobEmitters.has(jobId);
 
-  logger.info({ conversationId: resolvedConversationId, new: !conversationId }, "Request");
+  logger.info({ conversationId: resolvedConversationId, jobId, duplicate: isDuplicate }, "Request");
 
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
@@ -34,21 +37,32 @@ app.post("/agent/stream",async (req: Request, res: Response) => {
 
   const send = (data: object) => res.write(`data: ${JSON.stringify(data)}\n\n`);
 
-  try {
-    await runAgentStream(
-      prompt,
-      resolvedConversationId,
-      (text) => send({ type: "delta", text }),
-      (text) => send({ type: "status", text }),
-    );
-    send({ type: "done", conversationId: resolvedConversationId });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    logger.error({ conversationId: resolvedConversationId, err: message }, "Stream error");
-    send({ type: "error", text: message });
-  } finally {
-    res.end();
+  let emitter: EventEmitter;
+  if (!isDuplicate) {
+    emitter = new EventEmitter();
+    emitter.setMaxListeners(20);
+    jobEmitters.set(jobId, emitter);
+    await agentQueue.add("agent", { prompt, conversationId: resolvedConversationId }, { jobId });
+  } else {
+    emitter = jobEmitters.get(jobId)!;
   }
+
+  const onDelta = (text: string) => send({ type: "delta", text });
+  const onStatus = (text: string) => send({ type: "status", text });
+  const onDone = (convId: string) => { send({ type: "done", conversationId: convId }); res.end(); };
+  const onError = (msg: string) => { send({ type: "error", text: msg }); res.end(); };
+
+  emitter.on("delta", onDelta);
+  emitter.on("status", onStatus);
+  emitter.on("done", onDone);
+  emitter.on("error", onError);
+
+  req.on("close", () => {
+    emitter.off("delta", onDelta);
+    emitter.off("status", onStatus);
+    emitter.off("done", onDone);
+    emitter.off("error", onError);
+  });
 });
 
 app.listen(PORT, () => {

@@ -102,7 +102,7 @@ export async function runAgentStream(
   conversationId: string,
   onDelta: (text: string) => void,
   onStatus: (text: string) => void,
-  onSources: (query: string, results: RankedResult[]) => void,
+  onSources: (originalPrompt: string, query: string, results: RankedResult[]) => void,
 ): Promise<void> {
   if (await isOverBudget()) {
     logger.warn({ conversationId }, "Claude budget exceeded");
@@ -185,7 +185,7 @@ export async function runAgentStream(
             onStatus("Reranking…");
             const ranked = await rerankResults(query, deduped, conversationId);
             const merged = mergeByFile(ranked);
-            onSources(query, merged);
+            onSources(prompt, query, merged);
             messages.push({ role: "user", content: buildRankedContext(merged, query) });
             inFinalPhase = true;
             onStatus("Generating response…");

@@ -30,29 +30,70 @@ export interface RankedResult {
   highlights: Highlight[];
 }
 
-// Sync — sort by similarity descending, take top N unique files.
-// Cross-query similarity scores are imperfect but a good free heuristic.
-export function selectTopResults(results: QueryResult[], topN = 5): QueryResult[] {
-  const sorted = [...results].sort((a, b) => b.similarity - a.similarity);
-  const seenFiles = new Set<string>();
-  const selected: QueryResult[] = [];
-  for (const r of sorted) {
-    if (selected.length >= topN) break;
-    if (!seenFiles.has(r.file_path)) {
-      seenFiles.add(r.file_path);
-      selected.push(r);
-    }
+// ── Step 1: Haiku rerank ──────────────────────────────────────────────────────
+// Selects the top N most relevant entries from the full deduped result set.
+// Returns only indices — small output, fast and cheap on Haiku.
+
+const selectTool: Anthropic.Tool = {
+  name: "select_results",
+  description: "Select the indices of the most relevant results for the query.",
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      selected: {
+        type: "array",
+        description: "1-based indices of the top results in order of relevance (most relevant first)",
+        items: { type: "integer" },
+      },
+    },
+    required: ["selected"],
+  },
+};
+
+export async function rerankWithHaiku(
+  query: string,
+  results: QueryResult[],
+  conversationId: string,
+  topN = 5,
+): Promise<QueryResult[]> {
+  if (results.length <= topN) return results;
+
+  const resultsText = results
+    .map((r, i) => `[${i + 1}] ${r.filename} lines ${r.start_line}-${r.end_line} (similarity: ${r.similarity.toFixed(3)})\n${r.content}`)
+    .join("\n\n---\n\n");
+
+  const response = await anthropic.messages.create({
+    model: "claude-haiku-4-5-20251001",
+    max_tokens: 256,
+    system: "You are a code search result ranker. Given a query and search results, select the most relevant results.",
+    tools: [selectTool],
+    tool_choice: { type: "tool", name: "select_results" },
+    messages: [{ role: "user", content: `Query: ${query}\n\nSearch results:\n\n${resultsText}` }],
+  });
+
+  const { input_tokens, output_tokens } = response.usage;
+  await recordUsage(conversationId, input_tokens, output_tokens);
+  logger.info({ conversationId, input_tokens, output_tokens, total: results.length }, "Haiku rerank");
+
+  const toolUse = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
+  if (!toolUse) {
+    logger.warn({ conversationId }, "Haiku rerank: no tool use, falling back to similarity sort");
+    return results.slice(0, topN);
   }
-  return selected;
+
+  const { selected } = toolUse.input as { selected: number[] };
+  const top = selected
+    .filter(i => i >= 1 && i <= results.length)
+    .slice(0, topN)
+    .map(i => results[i - 1]);
+
+  logger.info({ conversationId, selected: top.map(r => r.filename) }, "Haiku rerank selected");
+  return top;
 }
 
-// Haiku call — generates relevance sentence + highlight line ranges for each
-// pre-selected result. Input is small (max 5 results). Independent of the
-// main agent loop and runs in parallel with Claude's final response.
-const METADATA_SYSTEM_PROMPT =
-  `You are a code analyst. Given a query and a small set of pre-selected code sections, ` +
-  `generate metadata for each: a one-sentence relevance description and the specific line ` +
-  `ranges within each chunk that are most relevant, using the absolute line numbers provided. Be concise.`;
+// ── Step 2: Sonnet metadata ───────────────────────────────────────────────────
+// Generates relevance sentence + highlight line ranges for the pre-selected top N.
+// Runs concurrently with Claude's final streaming response.
 
 const metadataTool: Anthropic.Tool = {
   name: "submit_metadata",
@@ -103,9 +144,12 @@ export async function generateSourceMetadata(
     .join("\n\n---\n\n");
 
   const response = await anthropic.messages.create({
-    model: "claude-haiku-4-5-20251001",
+    model: "claude-sonnet-4-6",
     max_tokens: 2048,
-    system: METADATA_SYSTEM_PROMPT,
+    system:
+      "You are a code analyst. Given a query and a small set of pre-selected code sections, " +
+      "generate metadata for each: a one-sentence relevance description and the specific line " +
+      "ranges within each chunk that are most relevant, using the absolute line numbers provided. Be concise.",
     tools: [metadataTool],
     tool_choice: { type: "tool", name: "submit_metadata" },
     messages: [{ role: "user", content: `Query: ${query}\n\nCode sections:\n\n${resultsText}` }],
@@ -113,11 +157,11 @@ export async function generateSourceMetadata(
 
   const { input_tokens, output_tokens } = response.usage;
   await recordUsage(conversationId, input_tokens, output_tokens);
-  logger.info({ conversationId, input_tokens, output_tokens }, "Metadata call");
+  logger.info({ conversationId, input_tokens, output_tokens }, "Sonnet metadata");
 
   const toolUse = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
   if (!toolUse) {
-    logger.warn({ conversationId }, "Metadata: no tool use in response, returning bare results");
+    logger.warn({ conversationId }, "Metadata: no tool use, returning bare results");
     return results.map(({ content: _c, similarity: _s, ...r }) => ({ ...r, relevance: "", highlights: [] }));
   }
 

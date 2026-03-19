@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
 import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult } from "./redis";
-import { QueryResult, RankedResult, selectTopResults, generateSourceMetadata } from "./rerank";
+import { QueryResult, RankedResult, rerankWithHaiku, generateSourceMetadata } from "./rerank";
 import { logger } from "./logger";
 
 const MAX_TURNS = 10;
@@ -179,14 +179,15 @@ export async function runAgentStream(
           messages.push({ role: "assistant", content: [{ type: "text", text: "Searches complete." }] });
           const query = enrichedQuery ?? prompt;
           const deduped = deduplicateResults(allQueryResults);
-          const selected = selectTopResults(deduped);
-          logger.warn({ conversationId, total: deduped.length }, "finalize_response not called — falling back to end_turn selection");
+          logger.warn({ conversationId, total: deduped.length }, "finalize_response not called — falling back");
+          onStatus("Reranking…");
+          const top = await rerankWithHaiku(query, deduped, conversationId);
 
-          metadataPromise = generateSourceMetadata(query, selected, conversationId)
+          metadataPromise = generateSourceMetadata(query, top, conversationId)
             .then(metadata => { onSources(prompt, query, mergeByFile(metadata)); })
             .catch(err => { logger.warn({ conversationId, err: String(err) }, "Fallback metadata failed"); });
 
-          messages.push({ role: "user", content: buildBriefContext(selected, query) });
+          messages.push({ role: "user", content: buildBriefContext(top, query) });
           inFinalPhase = true;
           onStatus("Generating response…");
         } else {
@@ -249,23 +250,22 @@ export async function runAgentStream(
               hasReranked = true;
               const query = enrichedQuery ?? prompt;
               const deduped = deduplicateResults(allQueryResults);
-              const selected = selectTopResults(deduped);
-              logger.info({ conversationId, total: allQueryResults.length, deduped: deduped.length, selected: selected.length }, "Selected top results");
+              logger.info({ conversationId, total: allQueryResults.length, deduped: deduped.length }, "Reranking with Haiku");
 
-              metadataPromise = generateSourceMetadata(query, selected, conversationId)
-                .then(metadata => {
-                  onSources(prompt, query, mergeByFile(metadata));
-                })
-                .catch(err => {
-                  logger.warn({ conversationId, err: String(err) }, "Metadata generation failed");
-                });
+              onStatus("Reranking…");
+              const top = await rerankWithHaiku(query, deduped, conversationId);
+
+              // Fire Sonnet metadata concurrently with Claude's final response
+              metadataPromise = generateSourceMetadata(query, top, conversationId)
+                .then(metadata => { onSources(prompt, query, mergeByFile(metadata)); })
+                .catch(err => { logger.warn({ conversationId, err: String(err) }, "Metadata generation failed"); });
 
               inFinalPhase = true;
               onStatus("Generating response…");
               return {
                 type: "tool_result" as const,
                 tool_use_id: toolUse.id,
-                content: buildBriefContext(selected, query),
+                content: buildBriefContext(top, query),
               };
             }
 

@@ -29,8 +29,11 @@ function countLeadingZeroBits(hash: Buffer): number {
 }
 
 export async function verifyPoW(challenge: string, nonce: string): Promise<boolean> {
-  const valid = await consumeChallenge(challenge);
-  if (!valid) return false;
+  // Verify hash before consuming — if invalid, challenge stays in Redis so the
+  // client can retry with a corrected nonce within the TTL window.
   const hash = createHash("sha256").update(`${challenge}${nonce}`).digest();
-  return countLeadingZeroBits(hash) >= POW_DIFFICULTY;
+  if (countLeadingZeroBits(hash) < POW_DIFFICULTY) return false;
+
+  // Hash is valid — atomically consume to prevent replay attacks.
+  return await consumeChallenge(challenge);
 }

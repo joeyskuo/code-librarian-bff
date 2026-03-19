@@ -59,7 +59,7 @@ export async function rerankWithHaiku(
   if (results.length <= topN) return results;
 
   const resultsText = results
-    .map((r, i) => `[${i + 1}] ${r.filename} lines ${r.start_line}-${r.end_line} (similarity: ${r.similarity.toFixed(3)})\n${r.content}`)
+    .map((r, i) => `[${i + 1}] ${r.filename} lines ${r.start_line}-${r.end_line}\n${r.content}`)
     .join("\n\n---\n\n");
 
   const response = await anthropic.messages.create({
@@ -73,7 +73,7 @@ export async function rerankWithHaiku(
 
   const { input_tokens, output_tokens } = response.usage;
   await recordUsage(conversationId, input_tokens, output_tokens);
-  logger.info({ conversationId, input_tokens, output_tokens, total: results.length }, "Haiku rerank");
+  logger.info({ conversationId, input_tokens, output_tokens, total: results.length, query }, "Haiku rerank");
 
   const toolUse = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
   if (!toolUse) {
@@ -111,7 +111,7 @@ const metadataTool: Anthropic.Tool = {
             file_url:   { type: "string" },
             start_line: { type: "integer" },
             end_line:   { type: "integer" },
-            relevance:  { type: "string", description: "One sentence describing why this result is relevant to the query" },
+            relevance:  { type: "string", description: "One sentence describing what this file does, framed around the query" },
             highlights: {
               type: "array",
               description: "Specific line ranges within this chunk that are most relevant",
@@ -120,7 +120,7 @@ const metadataTool: Anthropic.Tool = {
                 properties: {
                   start_line:  { type: "integer", description: "Absolute start line in the file" },
                   end_line:    { type: "integer", description: "Absolute end line in the file" },
-                  description: { type: "string",  description: "Two sentences describing why these lines are relevant" },
+                  description: { type: "string",  description: "One sentence describing what these specific lines do, framed around the query" },
                 },
                 required: ["start_line", "end_line", "description"],
               },
@@ -139,17 +139,19 @@ export async function generateSourceMetadata(
   results: QueryResult[],
   conversationId: string,
 ): Promise<RankedResult[]> {
+  logger.info({ conversationId, query }, "Haiku metadata start");
   const resultsText = results
     .map((r, i) => `[${i + 1}] ${r.filename} lines ${r.start_line}-${r.end_line}\n${r.content}`)
     .join("\n\n---\n\n");
 
   const response = await anthropic.messages.create({
-    model: "claude-sonnet-4-6",
-    max_tokens: 2048,
+    model: "claude-haiku-4-5-20251001",
+    max_tokens: 4096,
     system:
       "You are a code analyst. Given a query and a small set of pre-selected code sections, " +
-      "generate metadata for each: a one-sentence relevance description and the specific line " +
-      "ranges within each chunk that are most relevant, using the absolute line numbers provided. Be concise.",
+      "generate metadata for each: a one-sentence description of what the file does framed around the query, " +
+      "and the specific line ranges within each chunk that are most relevant with a one-sentence description " +
+      "of what those lines do framed around the query. Use absolute line numbers. Be concise.",
     tools: [metadataTool],
     tool_choice: { type: "tool", name: "submit_metadata" },
     messages: [{ role: "user", content: `Query: ${query}\n\nCode sections:\n\n${resultsText}` }],
@@ -157,7 +159,7 @@ export async function generateSourceMetadata(
 
   const { input_tokens, output_tokens } = response.usage;
   await recordUsage(conversationId, input_tokens, output_tokens);
-  logger.info({ conversationId, input_tokens, output_tokens }, "Sonnet metadata");
+  logger.info({ conversationId, input_tokens, output_tokens, query }, "Haiku metadata");
 
   const toolUse = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
   if (!toolUse) {

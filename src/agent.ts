@@ -30,7 +30,7 @@ export async function runAgentStream(
   conversationId: string,
   onDelta: (text: string) => void,
   onStatus: (text: string) => void,
-  onSources: (results: RankedResult[]) => void,
+  onSources: (query: string, results: RankedResult[]) => void,
 ): Promise<void> {
   if (await isOverBudget()) {
     logger.warn({ conversationId }, "Claude budget exceeded");
@@ -111,7 +111,7 @@ export async function runAgentStream(
                 const queryResults = JSON.parse(text);
                 const expandedQuery = (toolUse.input as { query: string }).query;
                 const ranked = await rerankResults(expandedQuery, queryResults, conversationId);
-                onSources(ranked);
+                onSources(expandedQuery, ranked);
                 return {
                   type: "tool_result" as const,
                   tool_use_id: toolUse.id,

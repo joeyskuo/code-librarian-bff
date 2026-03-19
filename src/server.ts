@@ -64,7 +64,7 @@ app.post("/agent/stream", async (req: Request, res: Response) => {
 
   const onDelta   = (text: string) => send({ type: "delta", text });
   const onStatus  = (text: string) => send({ type: "status", text });
-  const onSources = (results: unknown) => send({ type: "sources", results });
+  const onSources = (query: string, results: unknown) => send({ type: "sources", query, results });
   const onDone    = (convId: string) => { send({ type: "done", conversationId: convId }); res.end(); };
   const onError   = (msg: string)    => { send({ type: "error", text: msg }); res.end(); };
 

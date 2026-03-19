@@ -141,7 +141,7 @@ export async function generateSourceMetadata(
 ): Promise<RankedResult[]> {
   logger.info({ conversationId, query }, "Haiku metadata start");
   const resultsText = results
-    .map((r, i) => `[${i + 1}] ${r.filename} lines ${r.start_line}-${r.end_line}\n${r.content}`)
+    .map((r, i) => `[${i + 1}] ${r.filename} (${r.file_path}) url=${r.file_url} lines ${r.start_line}-${r.end_line}\n${r.content}`)
     .join("\n\n---\n\n");
 
   const response = await anthropic.messages.create({
@@ -168,6 +168,14 @@ export async function generateSourceMetadata(
   }
 
   const { results: metadata } = toolUse.input as { results: RankedResult[] };
-  logger.info({ conversationId, count: metadata.length }, "Metadata generated");
-  return metadata;
+
+  // Haiku doesn't receive file_url/file_path in the prompt, so merge them from the source results
+  const sourceByPath = new Map(results.map(r => [r.file_path, r]));
+  const merged = metadata.map(m => {
+    const source = sourceByPath.get(m.file_path);
+    return source ? { ...m, file_url: source.file_url } : m;
+  });
+
+  logger.info({ conversationId, count: merged.length }, "Metadata generated");
+  return merged;
 }

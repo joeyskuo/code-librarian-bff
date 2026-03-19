@@ -32,7 +32,7 @@ function secondsUntilNextMonday(): number {
 }
 
 const WEEKLY_BUDGET_KEY = "usage:weekly_cost";
-const WEEKLY_BUDGET_USD = 3.0;
+const WEEKLY_BUDGET_USD = 5.0;
 
 export async function isOverBudget(): Promise<boolean> {
   const total = await redis.get(WEEKLY_BUDGET_KEY);

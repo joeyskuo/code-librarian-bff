@@ -186,8 +186,10 @@ export async function runAgentStream(
         let statusIndex = 0;
         onStatus(GENERATING_STATUSES[statusIndex]);
         statusInterval = setInterval(() => {
-          statusIndex = (statusIndex + 1) % GENERATING_STATUSES.length;
-          onStatus(GENERATING_STATUSES[statusIndex]);
+          if (statusIndex < GENERATING_STATUSES.length - 1) {
+            statusIndex++;
+            onStatus(GENERATING_STATUSES[statusIndex]);
+          }
         }, 5000);
         // DEBUG: uncomment to dump the full message payload sent to Claude for its final response.
         // fs.writeFileSync(`claude-payload.json`, JSON.stringify(messages, null, 2));

@@ -179,6 +179,8 @@ export async function runAgentStream(
           const deduped = deduplicateResults(allQueryResults);
           logger.info({ conversationId, total: allQueryResults.length, deduped: deduped.length }, "Batch reranking");
           try {
+            onStatus("Batching results…");
+            onStatus("Reranking…");
             const ranked = await rerankResults(query, deduped, conversationId);
             const merged = mergeByFile(ranked);
             onSources(query, merged);
@@ -203,8 +205,6 @@ export async function runAgentStream(
       }
 
       if (response.stop_reason === "tool_use") {
-        onStatus("Searching codebase…");
-
         const toolUseBlocks = response.content.filter(
           (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
         );
@@ -234,6 +234,7 @@ export async function runAgentStream(
             if (toolUse.name === "prepare_search") {
               const { enriched_query, repo_url } = toolUse.input as { enriched_query: string; repo_url: string };
               enrichedQuery = enriched_query;
+              onStatus("Preparing search…");
               logger.info({ conversationId, enriched_query }, "prepare_search");
 
               let fileTree = await getCachedToolResult(conversationId, "get_repository_file_tree");
@@ -247,6 +248,18 @@ export async function runAgentStream(
               }
 
               return { type: "tool_result" as const, tool_use_id: toolUse.id, content: fileTree };
+            }
+
+            if (toolUse.name === "query_repository_code") {
+              const { query } = toolUse.input as { query: string };
+              const preview = query.length > 40 ? query.slice(0, 40) + "…" : query;
+              onStatus(`Searching for "${preview}"`);
+            } else if (toolUse.name === "embed_repository") {
+              onStatus("Indexing repository…");
+            } else if (toolUse.name === "check_repository_status") {
+              onStatus("Checking repository…");
+            } else {
+              onStatus("Thinking…");
             }
 
             logger.info({ conversationId, tool: toolUse.name }, "Tool call");

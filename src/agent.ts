@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
 import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult } from "./redis";
-import { QueryResult, RankedResult, rerankResults } from "./rerank";
+import { QueryResult, RankedResult, selectTopResults, generateSourceMetadata } from "./rerank";
 import { logger } from "./logger";
 
 const MAX_TURNS = 10;
@@ -86,21 +86,13 @@ function mergeByFile(results: RankedResult[]): RankedResult[] {
   return Array.from(map.values());
 }
 
-function buildRankedContext(results: RankedResult[], enrichedQuery: string): string {
-  const sections = results.map((r, i) => {
-    const highlights = r.highlights
-      .map(h => `    - Lines ${h.start_line}–${h.end_line}: ${h.description}`)
-      .join("\n");
-    return [
-      `${i + 1}. **${r.filename}** (lines ${r.start_line}–${r.end_line})`,
-      `   ${r.relevance}`,
-      highlights ? `   Highlights:\n${highlights}` : "",
-    ].filter(Boolean).join("\n");
-  }).join("\n\n");
-
-  return (
-    `Ranked results for: "${enrichedQuery}"\n\n${sections}`
-  );
+// Concise list returned to Claude as the finalize_response tool result.
+// Claude already has the code content from earlier query_repository_code results.
+function buildBriefContext(results: QueryResult[], enrichedQuery: string): string {
+  const list = results
+    .map((r, i) => `${i + 1}. ${r.filename} (lines ${r.start_line}–${r.end_line})`)
+    .join("\n");
+  return `Most relevant files for: "${enrichedQuery}"\n\n${list}\n\nAnswer the user's question based on the code from these files.`;
 }
 
 export const BUDGET_EXCEEDED_MESSAGE =
@@ -148,9 +140,9 @@ export async function runAgentStream(
     const ONE_TIME_TOOLS = new Set(["check_repository_status"]);
     let enrichedQuery: string | undefined;
     const allQueryResults: QueryResult[] = [];
-    // true once reranked results have been injected and Claude should give its final answer
     let inFinalPhase = false;
     let hasReranked = false;
+    let metadataPromise: Promise<void> | null = null;
 
     let turns = 0;
 
@@ -187,23 +179,16 @@ export async function runAgentStream(
           messages.push({ role: "assistant", content: [{ type: "text", text: "Searches complete." }] });
           const query = enrichedQuery ?? prompt;
           const deduped = deduplicateResults(allQueryResults);
-          logger.warn({ conversationId, total: deduped.length }, "finalize_response not called — falling back to end_turn rerank");
-          try {
-            onStatus("Batching results…");
-            onStatus("Reranking…");
-            const ranked = await rerankResults(query, deduped, conversationId);
-            const merged = mergeByFile(ranked);
-            onSources(prompt, query, merged);
-            messages.push({ role: "user", content: buildRankedContext(merged, query) });
-            inFinalPhase = true;
-            onStatus("Generating response…");
-          } catch (err) {
-            logger.warn({ conversationId, err: String(err) }, "Fallback rerank failed, emitting interim response");
-            messages.pop();
-            messages.push({ role: "assistant", content: response.content });
-            if (turnText) onDelta(turnText);
-            break;
-          }
+          const selected = selectTopResults(deduped);
+          logger.warn({ conversationId, total: deduped.length }, "finalize_response not called — falling back to end_turn selection");
+
+          metadataPromise = generateSourceMetadata(query, selected, conversationId)
+            .then(metadata => { onSources(prompt, query, mergeByFile(metadata)); })
+            .catch(err => { logger.warn({ conversationId, err: String(err) }, "Fallback metadata failed"); });
+
+          messages.push({ role: "user", content: buildBriefContext(selected, query) });
+          inFinalPhase = true;
+          onStatus("Generating response…");
         } else {
           if (!inFinalPhase && turnText) onDelta(turnText);
           break;
@@ -257,33 +242,31 @@ export async function runAgentStream(
               return { type: "tool_result" as const, tool_use_id: toolUse.id, content: fileTree };
             }
 
-            // finalize_response: rerank all accumulated results and return them as tool result
+            // finalize_response: select top results (sync), fire metadata generation in
+            // background (parallel with Claude's streaming response), return brief file
+            // list to Claude immediately so it can start answering without waiting.
             if (toolUse.name === "finalize_response" && !hasReranked) {
               hasReranked = true;
               const query = enrichedQuery ?? prompt;
               const deduped = deduplicateResults(allQueryResults);
-              logger.info({ conversationId, total: allQueryResults.length, deduped: deduped.length }, "Batch reranking");
-              onStatus("Batching results…");
-              onStatus("Reranking…");
-              try {
-                const ranked = await rerankResults(query, deduped, conversationId);
-                const merged = mergeByFile(ranked);
-                onSources(prompt, query, merged);
-                inFinalPhase = true;
-                onStatus("Generating response…");
-                return {
-                  type: "tool_result" as const,
-                  tool_use_id: toolUse.id,
-                  content: buildRankedContext(merged, query),
-                };
-              } catch (err) {
-                logger.warn({ conversationId, err: String(err) }, "Rerank failed in finalize_response");
-                return {
-                  type: "tool_result" as const,
-                  tool_use_id: toolUse.id,
-                  content: "Reranking failed. Answer based on the search results you already have.",
-                };
-              }
+              const selected = selectTopResults(deduped);
+              logger.info({ conversationId, total: allQueryResults.length, deduped: deduped.length, selected: selected.length }, "Selected top results");
+
+              metadataPromise = generateSourceMetadata(query, selected, conversationId)
+                .then(metadata => {
+                  onSources(prompt, query, mergeByFile(metadata));
+                })
+                .catch(err => {
+                  logger.warn({ conversationId, err: String(err) }, "Metadata generation failed");
+                });
+
+              inFinalPhase = true;
+              onStatus("Generating response…");
+              return {
+                type: "tool_result" as const,
+                tool_use_id: toolUse.id,
+                content: buildBriefContext(selected, query),
+              };
             }
 
             if (toolUse.name === "query_repository_code") {
@@ -333,6 +316,7 @@ export async function runAgentStream(
       }
     }
 
+    if (metadataPromise) await metadataPromise;
     await setMessages(conversationId, messages);
   } finally {
     await mcpClient.close();

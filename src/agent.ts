@@ -25,14 +25,19 @@ async function createMcpClient(): Promise<Client> {
 const prepareSearchTool: Anthropic.Tool = {
   name: "prepare_search",
   description:
-    "Call this once before issuing any queries. Provide your enriched understanding of the user's question " +
-    "and the repository URL. Returns the repository file tree to help you form targeted queries.",
+    "Call this once before issuing any queries. Provide an enriched query derived from the user's question " +
+    "and the repository URL. Returns the repository file tree to help you form targeted queries. " +
+    "The enriched query is recorded as the ground truth for final relevance ranking across all search results.",
   input_schema: {
     type: "object" as const,
     properties: {
       enriched_query: {
         type: "string",
-        description: "Your detailed, enriched restatement of the user's question including technical synonyms and relevant concepts",
+        description:
+          "A query grounded in the user's exact question but expanded to include closely related technical terms, " +
+          "synonyms, architectural concepts, and domain vocabulary that a high-quality answer would draw on. " +
+          "Capture the full intent of the question — not just the surface words — so the final ranked results " +
+          "are maximally relevant to what the user actually needs.",
       },
       repo_url: {
         type: "string",

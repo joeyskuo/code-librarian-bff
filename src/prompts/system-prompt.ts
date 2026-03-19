@@ -10,15 +10,14 @@ If a user asks about a codebase and no repository has been specified, ask them f
 When the user provides a repository as a slug (e.g. \`/owner/repo\`), expand it to the full GitHub URL
 \`https://github.com/owner/repo\` before passing it to any code-librarian tool call.
 
-When you lack sufficient context to answer confidently, query the code-librarian. Call check_repository_status and get_repository_file_tree
-at most once per response — they are cached and repeated calls return the same result. Use check_repository_status to determine if
-embeddings exist. If embeddings are 0, before embedding call get_repository_code_size. If file_count > 250 or total_bytes > 2097152
-(2 MB), do not embed or query — tell the user the repository is too large to index. Otherwise embed, then query. For follow-up
-questions where you already have enough context, you may answer directly.
+When you lack sufficient context to answer confidently, query the code-librarian using this sequence:
 
-When forming search queries, expand the user's question into rich, descriptive natural language. Include relevant technical synonyms,
-architectural concepts, and domain terminology to improve semantic match. If the question is broad, issue multiple focused queries to
-cover different aspects.
+1. Call **check_repository_status** to confirm embeddings exist (cached — only runs once per conversation).
+   - If embeddings are 0, call get_repository_code_size. If file_count > 250 or total_bytes > 2097152 (2 MB), do not embed — tell the user the repo is too large. Otherwise embed, then continue.
+2. Call **prepare_search** once with your enriched understanding of the user's question and the repo URL. This returns the file tree and records your query for relevance ranking. Do not call get_repository_file_tree separately.
+3. Call **query_repository_code** with targeted queries — at most 5 queries per response. Each query should be specific and focused on a distinct aspect of the question.
+
+For follow-up questions where you already have enough context, you may answer directly without querying.
 
 ## Handling results
 

@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
 import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult } from "./redis";
-import { rerankResults, RankedResult } from "./rerank";
+import { QueryResult, rerankResults, RankedResult } from "./rerank";
 import { logger } from "./logger";
 
 const MAX_TURNS = 10;
@@ -20,6 +20,37 @@ async function createMcpClient(): Promise<Client> {
   });
   await client.connect(transport);
   return client;
+}
+
+const prepareSearchTool: Anthropic.Tool = {
+  name: "prepare_search",
+  description:
+    "Call this once before issuing any queries. Provide your enriched understanding of the user's question " +
+    "and the repository URL. Returns the repository file tree to help you form targeted queries.",
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      enriched_query: {
+        type: "string",
+        description: "Your detailed, enriched restatement of the user's question including technical synonyms and relevant concepts",
+      },
+      repo_url: {
+        type: "string",
+        description: "The GitHub repository URL being searched (e.g. https://github.com/owner/repo)",
+      },
+    },
+    required: ["enriched_query", "repo_url"],
+  },
+};
+
+function deduplicateResults(results: QueryResult[]): QueryResult[] {
+  const seen = new Set<string>();
+  return results.filter(r => {
+    const key = `${r.file_path}:${r.start_line}:${r.end_line}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export const BUDGET_EXCEEDED_MESSAGE =
@@ -51,15 +82,23 @@ export async function runAgentStream(
 
   try {
     const { tools: mcpTools } = await mcpClient.listTools();
-    const tools: Anthropic.Tool[] = mcpTools.map((tool) => ({
-      name: tool.name,
-      description: tool.description ?? "",
-      input_schema: tool.inputSchema as Anthropic.Tool["input_schema"],
-    }));
+    const tools: Anthropic.Tool[] = [
+      // Exclude get_repository_file_tree — prepare_search handles it internally
+      ...mcpTools
+        .filter(t => t.name !== "get_repository_file_tree")
+        .map(tool => ({
+          name: tool.name,
+          description: tool.description ?? "",
+          input_schema: tool.inputSchema as Anthropic.Tool["input_schema"],
+        })),
+      prepareSearchTool,
+    ];
 
-    const ONE_TIME_TOOLS = new Set(["check_repository_status", "get_repository_file_tree"]);
+    const ONE_TIME_TOOLS = new Set(["check_repository_status"]);
+    let enrichedQuery: string | undefined;
+    const allQueryResults: QueryResult[] = [];
 
-  let turns = 0;
+    let turns = 0;
 
     while (turns < MAX_TURNS) {
       const stream = anthropic.messages.stream({
@@ -91,6 +130,7 @@ export async function runAgentStream(
 
         const toolResults: Anthropic.ToolResultBlockParam[] = await Promise.all(
           toolUseBlocks.map(async (toolUse) => {
+            // Embed budget gate
             if (toolUse.name === "embed_repository" && await isEmbedOverBudget()) {
               logger.warn({ conversationId }, "Embed budget exceeded");
               return {
@@ -100,6 +140,7 @@ export async function runAgentStream(
               };
             }
 
+            // One-time tool cache (Redis)
             if (ONE_TIME_TOOLS.has(toolUse.name)) {
               const cached = await getCachedToolResult(conversationId, toolUse.name);
               if (cached !== null) {
@@ -108,31 +149,45 @@ export async function runAgentStream(
               }
             }
 
+            // Synthetic prepare_search — store enriched query, fetch file tree internally
+            if (toolUse.name === "prepare_search") {
+              const { enriched_query, repo_url } = toolUse.input as { enriched_query: string; repo_url: string };
+              enrichedQuery = enriched_query;
+              logger.info({ conversationId, enriched_query }, "prepare_search");
+
+              let fileTree = await getCachedToolResult(conversationId, "get_repository_file_tree");
+              if (fileTree === null) {
+                const ftResult = await mcpClient.callTool({ name: "get_repository_file_tree", arguments: { repo_url } });
+                fileTree = JSON.stringify(ftResult.content);
+                await setCachedToolResult(conversationId, "get_repository_file_tree", fileTree);
+                logger.info({ conversationId }, "Tool call: get_repository_file_tree");
+              } else {
+                logger.info({ conversationId }, "get_repository_file_tree (cached)");
+              }
+
+              return { type: "tool_result" as const, tool_use_id: toolUse.id, content: fileTree };
+            }
+
             logger.info({ conversationId, tool: toolUse.name }, "Tool call");
             const result = await mcpClient.callTool({
               name: toolUse.name,
               arguments: toolUse.input as Record<string, unknown>,
             });
 
+            // Cache one-time tool results
             if (ONE_TIME_TOOLS.has(toolUse.name)) {
               await setCachedToolResult(conversationId, toolUse.name, JSON.stringify(result.content));
             }
 
+            // Accumulate query results for batch rerank after loop
             if (toolUse.name === "query_repository_code") {
               try {
                 const text = (result.content as { type: string; text: string }[])
                   .filter(b => b.type === "text").map(b => b.text).join("");
-                const queryResults = JSON.parse(text);
-                const expandedQuery = (toolUse.input as { query: string }).query;
-                const ranked = await rerankResults(expandedQuery, queryResults, conversationId);
-                onSources(expandedQuery, ranked);
-                return {
-                  type: "tool_result" as const,
-                  tool_use_id: toolUse.id,
-                  content: JSON.stringify(ranked),
-                };
+                const queryResults: QueryResult[] = JSON.parse(text);
+                allQueryResults.push(...queryResults);
               } catch (err) {
-                logger.warn({ conversationId, err: String(err) }, "Rerank failed, using raw results");
+                logger.warn({ conversationId, err: String(err) }, "Failed to accumulate query results");
               }
             }
 
@@ -145,6 +200,19 @@ export async function runAgentStream(
         );
 
         messages.push({ role: "user", content: toolResults });
+      }
+    }
+
+    // Batch rerank all accumulated query results after the agent loop
+    if (allQueryResults.length > 0) {
+      const query = enrichedQuery ?? prompt;
+      const deduped = deduplicateResults(allQueryResults);
+      logger.info({ conversationId, total: allQueryResults.length, deduped: deduped.length }, "Batch reranking");
+      try {
+        const ranked = await rerankResults(query, deduped, conversationId);
+        onSources(query, ranked);
+      } catch (err) {
+        logger.warn({ conversationId, err: String(err) }, "Batch rerank failed");
       }
     }
 

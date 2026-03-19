@@ -140,6 +140,7 @@ export async function runAgentStream(
     const allQueryResults: QueryResult[] = [];
     // true once reranked results have been injected and Claude should give its final answer
     let inFinalPhase = false;
+    let hasReranked = false;
 
     let turns = 0;
 
@@ -168,7 +169,8 @@ export async function runAgentStream(
       turns++;
 
       if (response.stop_reason === "end_turn") {
-        if (!inFinalPhase && allQueryResults.length > 0) {
+        if (!inFinalPhase && !hasReranked && allQueryResults.length > 0) {
+          hasReranked = true;
           // Replace the premature end_turn response with a neutral placeholder so Claude
           // doesn't reference it as "my previous answer" in the final turn.
           messages.pop();

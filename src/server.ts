@@ -3,6 +3,7 @@ import cors from "cors";
 import express, { Request, Response } from "express";
 import { EventEmitter } from "events";
 import { agentQueue, jobEmitters, makeJobId } from "./queue";
+import { generateChallenge, storeChallenge, verifyPoW, POW_DIFFICULTY } from "./pow";
 import { logger } from "./logger";
 
 for (const key of ["ANTHROPIC_API_KEY", "MCP_URL", "MCP_SECRET_TOKEN"]) {
@@ -16,7 +17,21 @@ app.use(express.json());
 
 const PORT = process.env.PORT ?? 3000;
 
+app.get("/challenge", async (_req: Request, res: Response) => {
+  const challenge = generateChallenge();
+  await storeChallenge(challenge);
+  res.json({ challenge, difficulty: POW_DIFFICULTY });
+});
+
 app.post("/agent/stream", async (req: Request, res: Response) => {
+  const challenge = req.headers["x-pow-challenge"] as string | undefined;
+  const nonce = req.headers["x-pow-nonce"] as string | undefined;
+
+  if (!challenge || !nonce || !await verifyPoW(challenge, nonce)) {
+    res.status(401).json({ error: "Invalid or missing proof of work" });
+    return;
+  }
+
   const { prompt, conversationId } = req.body as { prompt: string; conversationId?: string };
 
   if (!prompt) {

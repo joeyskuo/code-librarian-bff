@@ -272,7 +272,9 @@ export async function runAgentStream(
 
             // One-time tool cache (Redis)
             if (ONE_TIME_TOOLS.has(toolUse.name)) {
-              const cached = await getCachedToolResult(conversationId, toolUse.name);
+              const inputRepoUrl = (toolUse.input as Record<string, unknown>).repo_url as string | undefined;
+              const oneTimeCacheKey = inputRepoUrl ? `${toolUse.name}:${inputRepoUrl}` : toolUse.name;
+              const cached = await getCachedToolResult(conversationId, oneTimeCacheKey);
               if (cached !== null) {
                 logger.info({ conversationId, tool: toolUse.name }, "Tool call (cached)");
                 return { type: "tool_result" as const, tool_use_id: toolUse.id, content: cached };
@@ -286,11 +288,12 @@ export async function runAgentStream(
               onStatus("Preparing search…");
               logger.info({ conversationId, enriched_query }, "prepare_search");
 
-              let fileTree = await getCachedToolResult(conversationId, "get_repository_file_tree");
+              const fileTreeCacheKey = `get_repository_file_tree:${repo_url}`;
+              let fileTree = await getCachedToolResult(conversationId, fileTreeCacheKey);
               if (fileTree === null) {
                 const ftResult = await mcpClient.callTool({ name: "get_repository_file_tree", arguments: { repo_url } });
                 fileTree = JSON.stringify(ftResult.content);
-                await setCachedToolResult(conversationId, "get_repository_file_tree", fileTree);
+                await setCachedToolResult(conversationId, fileTreeCacheKey, fileTree);
                 logger.info({ conversationId }, "Tool call: get_repository_file_tree");
               } else {
                 logger.info({ conversationId }, "get_repository_file_tree (cached)");
@@ -357,7 +360,9 @@ export async function runAgentStream(
 
             // Cache one-time tool results
             if (ONE_TIME_TOOLS.has(toolUse.name)) {
-              await setCachedToolResult(conversationId, toolUse.name, JSON.stringify(result.content));
+              const inputRepoUrl = (toolUse.input as Record<string, unknown>).repo_url as string | undefined;
+              const oneTimeCacheKey = inputRepoUrl ? `${toolUse.name}:${inputRepoUrl}` : toolUse.name;
+              await setCachedToolResult(conversationId, oneTimeCacheKey, JSON.stringify(result.content));
             }
 
             // Accumulate query results for batch rerank after search phase

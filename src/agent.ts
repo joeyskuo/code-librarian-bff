@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
-import { getMessages, setMessages, isOverBudget, recordUsage } from "./redis";
+import { getMessages, setMessages, isOverBudget, recordUsage, isEmbedOverBudget } from "./redis";
 
 const MAX_TURNS = 10;
 const MCP_URL = process.env.MCP_URL ?? "http://localhost:4000/mcp";
@@ -82,6 +82,14 @@ export async function runAgentStream(
 
         const toolResults: Anthropic.ToolResultBlockParam[] = await Promise.all(
           toolUseBlocks.map(async (toolUse) => {
+            if (toolUse.name === "embed_repository" && await isEmbedOverBudget()) {
+              return {
+                type: "tool_result" as const,
+                tool_use_id: toolUse.id,
+                content: JSON.stringify({ error: "Weekly embedding budget exceeded. Embedding unavailable until Monday." }),
+              };
+            }
+
             const result = await mcpClient.callTool({
               name: toolUse.name,
               arguments: toolUse.input as Record<string, unknown>,

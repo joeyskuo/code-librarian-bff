@@ -39,6 +39,14 @@ export async function isOverBudget(): Promise<boolean> {
   return total !== null && parseFloat(total) >= WEEKLY_BUDGET_USD;
 }
 
+const EMBED_WEEKLY_BUDGET_KEY = "usage:weekly_embed_cost";
+const EMBED_WEEKLY_BUDGET_USD = 5.0;
+
+export async function isEmbedOverBudget(): Promise<boolean> {
+  const total = await redis.get(EMBED_WEEKLY_BUDGET_KEY);
+  return total !== null && parseFloat(total) >= EMBED_WEEKLY_BUDGET_USD;
+}
+
 const CACHE_WRITE_COST_PER_M = 3.75;
 const CACHE_READ_COST_PER_M = 0.30;
 

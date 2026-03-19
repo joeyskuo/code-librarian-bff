@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
 import { getMessages, setMessages, isOverBudget, recordUsage, isEmbedOverBudget } from "./redis";
+import { logger } from "./logger";
 
 const MAX_TURNS = 10;
 const MCP_URL = process.env.MCP_URL ?? "http://localhost:4000/mcp";
@@ -30,6 +31,7 @@ export async function runAgentStream(
   onStatus: (text: string) => void,
 ): Promise<void> {
   if (await isOverBudget()) {
+    logger.warn({ conversationId }, "Claude budget exceeded");
     onDelta(BUDGET_EXCEEDED_MESSAGE);
     return;
   }
@@ -63,12 +65,9 @@ export async function runAgentStream(
       const response = await stream.finalMessage();
 
       messages.push({ role: "assistant", content: response.content });
-      await recordUsage(
-        response.usage.input_tokens,
-        response.usage.output_tokens,
-        response.usage.cache_creation_input_tokens ?? 0,
-        response.usage.cache_read_input_tokens ?? 0,
-      );
+      const { input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens } = response.usage;
+      await recordUsage(input_tokens, output_tokens, cache_creation_input_tokens ?? 0, cache_read_input_tokens ?? 0);
+      logger.info({ conversationId, turn: turns + 1, input_tokens, output_tokens, stop_reason: response.stop_reason }, "Claude response");
       turns++;
 
       if (response.stop_reason === "end_turn") break;
@@ -83,13 +82,15 @@ export async function runAgentStream(
         const toolResults: Anthropic.ToolResultBlockParam[] = await Promise.all(
           toolUseBlocks.map(async (toolUse) => {
             if (toolUse.name === "embed_repository" && await isEmbedOverBudget()) {
+              logger.warn({ conversationId }, "Embed budget exceeded");
               return {
                 type: "tool_result" as const,
                 tool_use_id: toolUse.id,
-                content: JSON.stringify({ error: "Weekly embedding budget exceeded. Embedding unavailable until Monday." }),
+                content: JSON.stringify({ error: "Weekly embedding budget exceeded. Please try again on Monday." }),
               };
             }
 
+            logger.info({ conversationId, tool: toolUse.name }, "Tool call");
             const result = await mcpClient.callTool({
               name: toolUse.name,
               arguments: toolUse.input as Record<string, unknown>,

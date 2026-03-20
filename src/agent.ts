@@ -347,19 +347,26 @@ export async function runAgentStream(
               const { query } = toolUse.input as { query: string };
               const preview = query.length > 40 ? query.slice(0, 40) + "…" : query;
               onStatus(`Searching for "${preview}"`);
-            } else if (toolUse.name === "embed_repository") {
-              onStatus("Indexing repository…");
             } else if (toolUse.name === "check_repository_status") {
               onStatus("Checking repository…");
             } else {
               onStatus("Thinking…");
             }
 
+            const isEmbed = toolUse.name === "embed_repository";
+            if (isEmbed) onStatus("Indexing repository…");
+
             logger.info({ conversationId, tool: toolUse.name }, "Tool call");
-            const result = await mcpClient.callTool({
-              name: toolUse.name,
-              arguments: toolUse.input as Record<string, unknown>,
-            });
+            const result = await mcpClient.callTool(
+              { name: toolUse.name, arguments: toolUse.input as Record<string, unknown> },
+              undefined,
+              isEmbed ? {
+                onprogress: ({ progress, total, message }) => {
+                  const filename = (message ?? "").split("/").pop() || message;
+                  onStatus(`Embedding ${filename}… (${progress}/${total})`);
+                },
+              } : undefined,
+            );
 
             // Cache one-time tool results
             if (ONE_TIME_TOOLS.has(toolUse.name)) {

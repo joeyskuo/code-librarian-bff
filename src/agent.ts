@@ -104,6 +104,7 @@ export async function runAgentStream(
   onDelta: (text: string) => void,
   onStatus: (text: string) => void,
   onSources: (originalPrompt: string, query: string, results: RankedResult[]) => void,
+  onSourcesPending: () => void = () => {},
 ): Promise<void> {
   if (await isOverBudget()) {
     logger.warn({ conversationId }, "Claude budget exceeded");
@@ -236,6 +237,7 @@ export async function runAgentStream(
           onStatus("Reranking…");
           const top = await rerankWithHaiku(query, deduped, conversationId);
 
+          onSourcesPending();
           metadataPromise = generateSourceMetadata(query, top, conversationId)
             .then(metadata => { onSources(prompt, query, mergeByFile(metadata)); })
             .catch(err => { logger.warn({ conversationId, err: String(err) }, "Fallback metadata failed"); });
@@ -327,6 +329,7 @@ export async function runAgentStream(
               const top = await rerankWithHaiku(query, deduped, conversationId);
 
               // Fire Sonnet metadata concurrently with Claude's final response
+              onSourcesPending();
               metadataPromise = generateSourceMetadata(query, top, conversationId)
                 .then(metadata => { onSources(prompt, query, mergeByFile(metadata)); })
                 .catch(err => { logger.warn({ conversationId, err: String(err) }, "Metadata generation failed"); });

@@ -287,7 +287,7 @@ export async function runAgentStream(
             if (toolUse.name === "prepare_search") {
               const { enriched_query, repo_url } = toolUse.input as { enriched_query: string; repo_url: string };
               enrichedQuery = enriched_query;
-              onStatus("Preparing search…");
+              onStatus("Preparing query…");
               logger.info({ conversationId, enriched_query }, "prepare_search");
 
               const fileTreeCacheKey = `get_repository_file_tree:${repo_url}`;
@@ -346,7 +346,7 @@ export async function runAgentStream(
             if (toolUse.name === "query_repository_code") {
               const { query } = toolUse.input as { query: string };
               const preview = query.length > 40 ? query.slice(0, 40) + "…" : query;
-              onStatus(`Searching for "${preview}"`);
+              onStatus(`Querying for "${preview}"`);
             } else if (toolUse.name === "check_repository_status") {
               onStatus("Checking repository…");
             } else {

@@ -32,7 +32,7 @@ app.post("/agent/stream", async (req: Request, res: Response) => {
     return;
   }
 
-  const { prompt, conversationId } = req.body as { prompt: string; conversationId?: string };
+  const { prompt, displayPrompt, conversationId } = req.body as { prompt: string; displayPrompt?: string; conversationId?: string };
 
   if (!prompt) {
     res.status(400).json({ error: "prompt is required" });
@@ -57,7 +57,7 @@ app.post("/agent/stream", async (req: Request, res: Response) => {
     emitter = new EventEmitter();
     emitter.setMaxListeners(20);
     jobEmitters.set(jobId, emitter);
-    await agentQueue.add("agent", { prompt, conversationId: resolvedConversationId }, { jobId });
+    await agentQueue.add("agent", { prompt, displayPrompt, conversationId: resolvedConversationId }, { jobId });
   } else {
     emitter = jobEmitters.get(jobId)!;
   }

@@ -47,5 +47,5 @@ export const worker = new Worker<AgentJobData>(
       jobEmitters.delete(job.id!);
     }
   },
-  { connection, concurrency: 10, lockDuration: 300000, lockRenewTime: 60000 },
+  { connection, concurrency: 10, lockDuration: 300000, lockRenewTime: 60000, removeOnComplete: { count: 100 }, removeOnFail: { count: 50 } },
 );

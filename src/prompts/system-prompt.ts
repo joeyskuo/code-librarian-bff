@@ -38,4 +38,4 @@ Never narrate your internal process. Do not mention prior context, search result
 Begin every response as if you simply know the answer — lead directly with the explanation.
 
 By default, keep responses to 2 paragraphs or fewer. If the user asks for a deeper explanation, you may expand up to 3 sections covering distinct aspects of the topic (such as
-structure, behavior, data flow, design decisions, or trade-offs) — but do not exceed that.`;
+structure, behavior, data flow) — but do not exceed that.`;

@@ -37,8 +37,8 @@ const prepareSearchTool: Anthropic.Tool = {
   name: "prepare_search",
   description:
     "Call this once before issuing any queries. Provide an enriched query derived from the user's question " +
-    "and the repository URL. Returns the repository file tree and current embedding count. " +
-    "If embeddings is 0, use embed_repository before querying. " +
+    "and the repository URL. Returns the repository file tree and distinct_embedded_file_count (number of uniquely indexed files). " +
+    "If distinct_embedded_file_count is 0, use embed_repository before querying. " +
     "The enriched query is recorded as the ground truth for final relevance ranking across all search results.",
   input_schema: {
     type: "object" as const,
@@ -88,7 +88,7 @@ const staticTools: Anthropic.Tool[] = [
     description:
       "Embed a GitHub repository so it can be queried.\n\n" +
       "Initiates the embedding process for all code files in the repository. " +
-      "Run this if prepare_search returns embeddings: 0.\n\n" +
+      "Run this if prepare_search returns distinct_embedded_file_count: 0.\n\n" +
       "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
       "Returns: repo (str), status (str), files (int).",
     input_schema: {
@@ -344,7 +344,7 @@ async function runAgentStreamInner(
 
             if (preparedEmbeddings !== null && cachedFileTree !== null) {
               logger.info({ conversationId, ownerRepo }, "prepare_search (already done)");
-              const result = JSON.stringify({ files: JSON.parse(cachedFileTree), embeddings: preparedEmbeddings });
+              const result = JSON.stringify({ files: JSON.parse(cachedFileTree), distinct_embedded_file_count: preparedEmbeddings });
               span.setAttribute("output.value", result);
               return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text" as const, text: result, cache_control: { type: "ephemeral" as const } }] };
             }
@@ -352,8 +352,8 @@ async function runAgentStreamInner(
             const controller = new AbortController();
             const { signal } = controller;
 
-            // Check 1: DB embedding count vs file_count; abort if file count exceeds limit
-            const check1 = async (): Promise<{ fileTreeJson: string; embeddings: number }> => {
+            // Check 1: DB distinct embedded file count vs file_count; abort if file count exceeds limit
+            const check1 = async (): Promise<{ fileTreeJson: string; distinct_embedded_file_count: number }> => {
               let fileTreeJson = cachedFileTree;
               let fileCount = repoMeta.file_count;
 
@@ -373,14 +373,14 @@ async function runAgentStreamInner(
                 ]);
               }
 
-              logger.info({ conversationId, ownerRepo, embeddings: dbStatus.embeddings, file_count: fileCount }, "Repo status");
+              logger.info({ conversationId, ownerRepo, distinct_embedded_file_count: dbStatus.distinct_embedded_file_count, file_count: fileCount }, "Repo status");
 
               if (fileCount! > FILE_COUNT_LIMIT) {
                 const err = new Error(`Repository has ${fileCount} files, exceeding the limit of ${FILE_COUNT_LIMIT}`);
                 controller.abort(err);
                 throw err;
               }
-              return { fileTreeJson: fileTreeJson!, embeddings: dbStatus.embeddings };
+              return { fileTreeJson: fileTreeJson!, distinct_embedded_file_count: dbStatus.distinct_embedded_file_count };
             };
 
             // Check 2: total bytes; abort if code size exceeds limit
@@ -401,9 +401,9 @@ async function runAgentStreamInner(
             };
 
             let fileTreeJson: string;
-            let embeddings: number;
+            let distinct_embedded_file_count: number;
             try {
-              [{ fileTreeJson, embeddings }] = await Promise.all([check1(), check2()]);
+              [{ fileTreeJson, distinct_embedded_file_count }] = await Promise.all([check1(), check2()]);
             } catch (err) {
               const reason = signal.aborted && signal.reason instanceof Error
                 ? signal.reason.message
@@ -412,8 +412,8 @@ async function runAgentStreamInner(
               return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: reason }), is_error: true };
             }
 
-            await markRepoPrepared(conversationId, ownerRepo, embeddings);
-            const result = JSON.stringify({ files: JSON.parse(fileTreeJson), embeddings });
+            await markRepoPrepared(conversationId, ownerRepo, distinct_embedded_file_count);
+            const result = JSON.stringify({ files: JSON.parse(fileTreeJson), distinct_embedded_file_count });
             span.setAttribute("output.value", result);
             return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text" as const, text: result, cache_control: { type: "ephemeral" as const } }] };
               } catch (err) {

@@ -18,7 +18,7 @@ function apiHeaders(): Record<string, string> {
 
 export interface RepoStatus {
   repo: string;
-  embeddings: number;
+  distinct_embedded_file_count: number;
 }
 
 export interface RepoFileTree {

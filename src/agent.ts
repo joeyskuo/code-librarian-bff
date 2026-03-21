@@ -1,27 +1,19 @@
 import Anthropic from "@anthropic-ai/sdk";
-import fs from "fs";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
 import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult } from "./redis";
 import { QueryResult, RankedResult, rerankWithHaiku, generateSourceMetadata } from "./rerank";
+import {
+  queryRepositoryCode,
+  checkRepositoryStatus,
+  getRepositoryFileTree,
+  getRepositoryCodeSize,
+  embedRepository,
+} from "./code-librarian-client";
 import { logger } from "./logger";
 
 const MAX_TURNS = 10;
-const MCP_URL = process.env.MCP_URL ?? "http://localhost:4000/mcp";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-
-async function createMcpClient(): Promise<Client> {
-  const client = new Client({ name: "code-librarian-bff", version: "1.0.0" });
-  const transport = new StreamableHTTPClientTransport(new URL(MCP_URL), {
-    requestInit: {
-      headers: { Authorization: `Bearer ${process.env.MCP_SECRET_TOKEN}` },
-    },
-  });
-  await client.connect(transport);
-  return client;
-}
 
 const finalizeResponseTool: Anthropic.Tool = {
   name: "finalize_response",
@@ -61,6 +53,77 @@ const prepareSearchTool: Anthropic.Tool = {
     required: ["enriched_query", "repo_url"],
   },
 };
+
+const staticTools: Anthropic.Tool[] = [
+  {
+    name: "query_repository_code",
+    description:
+      "Search the codebase to find code relevant to answering a question about a repository.\n\n" +
+      "Use this to retrieve context from the codebase when answering questions about how something works, " +
+      "where logic lives, what a piece of code does, or what technologies and frameworks are used. " +
+      "Query with natural language describing what you're trying to understand.\n\n" +
+      "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
+      "Returns a list of matches, each with: filename, file_path, file_url, content, similarity (0-1), start_line, end_line.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        query: { type: "string" },
+        repo_url: { type: "string" },
+      },
+      required: ["query", "repo_url"],
+    },
+  },
+  {
+    name: "check_repository_status",
+    description:
+      "Check if a repository has embeddings, so that it is able to be queried.\n\n" +
+      "Use this before querying a repository to confirm it has been embedded. " +
+      "If embeddings is 0, the repository must be embedded first using embed_repository.\n\n" +
+      "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
+      "Returns: repo (str), embeddings (int).",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        repo_url: { type: "string" },
+      },
+      required: ["repo_url"],
+    },
+  },
+  {
+    name: "embed_repository",
+    description:
+      "Embed a GitHub repository so it can be queried.\n\n" +
+      "Initiates the embedding process for all code files in the repository. " +
+      "Run this if check_repository_status shows 0 embeddings.\n\n" +
+      "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
+      "Returns: repo (str), status (str), files (int).",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        repo_url: { type: "string" },
+      },
+      required: ["repo_url"],
+    },
+  },
+  {
+    name: "get_repository_code_size",
+    description:
+      "Get the code size of a repository: file count and total bytes.\n\n" +
+      "Use this only if check_repository_status shows 0 embeddings and you need to decide whether " +
+      "to proceed with embedding — e.g. if the repo has too many files or exceeds an allowed file size total.\n\n" +
+      "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
+      "Returns: repo (str), file_count (int), total_bytes (int).",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        repo_url: { type: "string" },
+      },
+      required: ["repo_url"],
+    },
+  },
+  prepareSearchTool,
+  finalizeResponseTool,
+];
 
 function deduplicateResults(results: QueryResult[]): QueryResult[] {
   const seen = new Set<string>();
@@ -121,293 +184,260 @@ export async function runAgentStream(
   const messages = await getMessages(conversationId);
   messages.push({ role: "user", content: prompt });
 
-  const mcpClient = await createMcpClient();
+  let enrichedQuery: string | undefined;
+  const allQueryResults: QueryResult[] = [];
+  const queryToolUseIds = new Set<string>();
+  let inFinalPhase = false;
+  let hasReranked = false;
+  let metadataPromise: Promise<void> | null = null;
 
-  try {
-    const { tools: mcpTools } = await mcpClient.listTools();
-    const tools: Anthropic.Tool[] = [
-      // Exclude get_repository_file_tree — prepare_search handles it internally
-      ...mcpTools
-        .filter(t => t.name !== "get_repository_file_tree")
-        .map(tool => ({
-          name: tool.name,
-          description: tool.description ?? "",
-          input_schema: tool.inputSchema as Anthropic.Tool["input_schema"],
-        })),
-      prepareSearchTool,
-      finalizeResponseTool,
+  let turns = 0;
+
+  while (turns < MAX_TURNS) {
+    const stream = anthropic.messages.stream({
+      model: "claude-sonnet-4-6",
+      max_tokens: 8096,
+      system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+      tools: staticTools,
+      // On the final turn, prevent Claude from calling tools while keeping the tools
+      // array in the request so the cache key stays consistent with earlier turns.
+      ...(inFinalPhase ? { tool_choice: { type: "none" as const } } : {}),
+      messages,
+    });
+
+    // Buffer text; stream live only in the final phase so Claude's intermediate
+    // reasoning/tool-calling turns are not sent to the client prematurely.
+    const GENERATING_STATUSES = [
+      "Reading through the code…",
+      "Following the data flow…",
+      "Putting it together…",
+      "Nearly done…",
     ];
 
-    const ONE_TIME_TOOLS = new Set(["check_repository_status"]);
-    let enrichedQuery: string | undefined;
-    const allQueryResults: QueryResult[] = [];
-    const queryToolUseIds = new Set<string>();
-    let inFinalPhase = false;
-    let hasReranked = false;
-    let metadataPromise: Promise<void> | null = null;
-
-    let turns = 0;
-
-    while (turns < MAX_TURNS) {
-      const stream = anthropic.messages.stream({
-        model: "claude-sonnet-4-6",
-        max_tokens: 8096,
-        system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-        tools,
-        // On the final turn, prevent Claude from calling tools while keeping the tools
-        // array in the request so the cache key stays consistent with earlier turns.
-        ...(inFinalPhase ? { tool_choice: { type: "none" as const } } : {}),
-        messages,
-      });
-
-      // Buffer text; stream live only in the final phase so Claude's intermediate
-      // reasoning/tool-calling turns are not sent to the client prematurely.
-      const GENERATING_STATUSES = [
-        "Reading through the code…",
-        "Following the data flow…",
-        "Putting it together…",
-        "Nearly done…",
-      ];
-
-      let turnText = "";
-      let firstToken = true;
-      let statusInterval: ReturnType<typeof setInterval> | null = null;
-      stream.on("text", text => {
-        if (inFinalPhase && firstToken) {
-          firstToken = false;
-          if (statusInterval) { clearInterval(statusInterval); statusInterval = null; }
-          logger.info({ conversationId }, "Claude TTFT");
-        }
-        turnText += text;
-        if (inFinalPhase) onDelta(text);
-      });
-
-      if (inFinalPhase) {
-        logger.info({ conversationId }, "Claude final response start");
-        let statusIndex = 0;
-        onStatus(GENERATING_STATUSES[statusIndex]);
-        statusInterval = setInterval(() => {
-          if (statusIndex < GENERATING_STATUSES.length - 1) {
-            statusIndex++;
-            onStatus(GENERATING_STATUSES[statusIndex]);
-          }
-        }, 5000);
-        // DEBUG: uncomment to dump the full message payload sent to Claude for its final response.
-        // fs.writeFileSync(`claude-payload.json`, JSON.stringify(messages, null, 2));
+    let turnText = "";
+    let firstToken = true;
+    let statusInterval: ReturnType<typeof setInterval> | null = null;
+    stream.on("text", text => {
+      if (inFinalPhase && firstToken) {
+        firstToken = false;
+        if (statusInterval) { clearInterval(statusInterval); statusInterval = null; }
+        logger.info({ conversationId }, "Claude TTFT");
       }
+      turnText += text;
+      if (inFinalPhase) onDelta(text);
+    });
 
-      // In the final phase, await Claude and metadata generation in parallel.
-      // Metadata was kicked off during finalize_response tool handling; using
-      // Promise.all here ensures Node.js schedules both concurrently rather
-      // than sequencing them if the Anthropic API queues concurrent Sonnet calls.
-      const [response] = await Promise.all([
-        stream.finalMessage().finally(() => { if (statusInterval) { clearInterval(statusInterval); statusInterval = null; } }),
-        inFinalPhase && metadataPromise ? metadataPromise.then(() => null) : Promise.resolve(null),
-      ]);
-      if (inFinalPhase && metadataPromise) metadataPromise = null;
+    if (inFinalPhase) {
+      logger.info({ conversationId }, "Claude final response start");
+      let statusIndex = 0;
+      onStatus(GENERATING_STATUSES[statusIndex]);
+      statusInterval = setInterval(() => {
+        if (statusIndex < GENERATING_STATUSES.length - 1) {
+          statusIndex++;
+          onStatus(GENERATING_STATUSES[statusIndex]);
+        }
+      }, 5000);
+      // DEBUG: uncomment to dump the full message payload sent to Claude for its final response.
+      // fs.writeFileSync(`claude-payload.json`, JSON.stringify(messages, null, 2));
+    }
 
-      // After the final response, set a cache breakpoint so follow-up turns read
-      // the full conversation (including Claude's answer) from cache.
-      if (inFinalPhase) {
-        const content = response.content.map((block, i) => {
-          if (i === response.content.length - 1 && block.type === "text") {
-            return { type: "text" as const, text: block.text, cache_control: { type: "ephemeral" as const } };
-          }
-          return block;
-        }) as Anthropic.ContentBlockParam[];
-        messages.push({ role: "assistant", content });
+    // In the final phase, await Claude and metadata generation in parallel.
+    // Metadata was kicked off during finalize_response tool handling; using
+    // Promise.all here ensures Node.js schedules both concurrently rather
+    // than sequencing them if the Anthropic API queues concurrent Sonnet calls.
+    const [response] = await Promise.all([
+      stream.finalMessage().finally(() => { if (statusInterval) { clearInterval(statusInterval); statusInterval = null; } }),
+      inFinalPhase && metadataPromise ? metadataPromise.then(() => null) : Promise.resolve(null),
+    ]);
+    if (inFinalPhase && metadataPromise) metadataPromise = null;
+
+    // After the final response, set a cache breakpoint so follow-up turns read
+    // the full conversation (including Claude's answer) from cache.
+    if (inFinalPhase) {
+      const content = response.content.map((block, i) => {
+        if (i === response.content.length - 1 && block.type === "text") {
+          return { type: "text" as const, text: block.text, cache_control: { type: "ephemeral" as const } };
+        }
+        return block;
+      }) as Anthropic.ContentBlockParam[];
+      messages.push({ role: "assistant", content });
+    } else {
+      messages.push({ role: "assistant", content: response.content });
+    }
+    const { input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens } = response.usage;
+    await recordUsage(conversationId, input_tokens, output_tokens, cache_creation_input_tokens ?? 0, cache_read_input_tokens ?? 0);
+    logger.info({ conversationId, turn: turns + 1, input_tokens, output_tokens, cache_read: cache_read_input_tokens ?? 0, cache_write: cache_creation_input_tokens ?? 0, stop_reason: response.stop_reason }, "Claude response");
+    turns++;
+
+    if (response.stop_reason === "end_turn") {
+      // Fallback: Claude ended without calling finalize_response but had query results.
+      // Rerank and inject, then loop for one final response turn.
+      if (!hasReranked && allQueryResults.length > 0) {
+        hasReranked = true;
+        messages.pop();
+        messages.push({ role: "assistant", content: [{ type: "text", text: "Searches complete." }] });
+        const query = enrichedQuery ?? prompt;
+        const deduped = deduplicateResults(allQueryResults);
+        logger.warn({ conversationId, total: deduped.length, query }, "finalize_response not called — falling back");
+        onStatus("Reranking…");
+        const top = await rerankWithHaiku(query, deduped, conversationId);
+
+        onSourcesPending();
+        metadataPromise = generateSourceMetadata(query, top, conversationId)
+          .then(metadata => { onSources(prompt, query, mergeByFile(metadata)); })
+          .catch(err => { logger.warn({ conversationId, err: String(err) }, "Fallback metadata failed"); });
+
+        messages.push({ role: "user", content: [
+          ...buildFinalContext(top),
+          { type: "text", text: `Query: "${query}"\n\nAnswer the user's question based on the code above.` },
+        ] });
+        inFinalPhase = true;
+        onStatus("Generating response…");
       } else {
-        messages.push({ role: "assistant", content: response.content });
+        if (!inFinalPhase && turnText) onDelta(turnText);
+        break;
       }
-      const { input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens } = response.usage;
-      await recordUsage(conversationId, input_tokens, output_tokens, cache_creation_input_tokens ?? 0, cache_read_input_tokens ?? 0);
-      logger.info({ conversationId, turn: turns + 1, input_tokens, output_tokens, cache_read: cache_read_input_tokens ?? 0, cache_write: cache_creation_input_tokens ?? 0, stop_reason: response.stop_reason }, "Claude response");
-      turns++;
+      continue;
+    }
 
-      if (response.stop_reason === "end_turn") {
-        // Fallback: Claude ended without calling finalize_response but had query results.
-        // Rerank and inject, then loop for one final response turn.
-        if (!hasReranked && allQueryResults.length > 0) {
-          hasReranked = true;
-          messages.pop();
-          messages.push({ role: "assistant", content: [{ type: "text", text: "Searches complete." }] });
-          const query = enrichedQuery ?? prompt;
-          const deduped = deduplicateResults(allQueryResults);
-          logger.warn({ conversationId, total: deduped.length, query }, "finalize_response not called — falling back");
-          onStatus("Reranking…");
-          const top = await rerankWithHaiku(query, deduped, conversationId);
+    if (response.stop_reason === "tool_use") {
+      const toolUseBlocks = response.content.filter(
+        (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
+      );
 
-          onSourcesPending();
-          metadataPromise = generateSourceMetadata(query, top, conversationId)
-            .then(metadata => { onSources(prompt, query, mergeByFile(metadata)); })
-            .catch(err => { logger.warn({ conversationId, err: String(err) }, "Fallback metadata failed"); });
-
-          messages.push({ role: "user", content: [
-            ...buildFinalContext(top),
-            { type: "text", text: `Query: "${query}"\n\nAnswer the user's question based on the code above.` },
-          ] });
-          inFinalPhase = true;
-          onStatus("Generating response…");
-        } else {
-          if (!inFinalPhase && turnText) onDelta(turnText);
-          break;
-        }
-        continue;
-      }
-
-      if (response.stop_reason === "tool_use") {
-        const toolUseBlocks = response.content.filter(
-          (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
-        );
-
-        const toolResults: Anthropic.ToolResultBlockParam[] = await Promise.all(
-          toolUseBlocks.map(async (toolUse) => {
-            // Embed budget gate
-            if (toolUse.name === "embed_repository" && await isEmbedOverBudget()) {
-              logger.warn({ conversationId }, "Embed budget exceeded");
-              return {
-                type: "tool_result" as const,
-                tool_use_id: toolUse.id,
-                content: JSON.stringify({ error: "Weekly embedding budget exceeded. Please try again on Monday." }),
-              };
-            }
-
-            // One-time tool cache (Redis)
-            if (ONE_TIME_TOOLS.has(toolUse.name)) {
-              const inputRepoUrl = (toolUse.input as Record<string, unknown>).repo_url as string | undefined;
-              const oneTimeCacheKey = inputRepoUrl ? `${toolUse.name}:${inputRepoUrl}` : toolUse.name;
-              const cached = await getCachedToolResult(conversationId, oneTimeCacheKey);
-              if (cached !== null) {
-                logger.info({ conversationId, tool: toolUse.name }, "Tool call (cached)");
-                return { type: "tool_result" as const, tool_use_id: toolUse.id, content: cached };
-              }
-            }
-
-            // Synthetic prepare_search — store enriched query, fetch file tree internally
-            if (toolUse.name === "prepare_search") {
-              const { enriched_query, repo_url } = toolUse.input as { enriched_query: string; repo_url: string };
-              enrichedQuery = enriched_query;
-              onStatus("Preparing query…");
-              logger.info({ conversationId, enriched_query }, "prepare_search");
-
-              const fileTreeCacheKey = `get_repository_file_tree:${repo_url}`;
-              let fileTree = await getCachedToolResult(conversationId, fileTreeCacheKey);
-              if (fileTree === null) {
-                const ftResult = await mcpClient.callTool({ name: "get_repository_file_tree", arguments: { repo_url } });
-                fileTree = JSON.stringify(ftResult.content);
-                await setCachedToolResult(conversationId, fileTreeCacheKey, fileTree);
-                logger.info({ conversationId }, "Tool call: get_repository_file_tree");
-              } else {
-                logger.info({ conversationId }, "get_repository_file_tree (cached)");
-              }
-
-              return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: fileTree, cache_control: { type: "ephemeral" } }] };
-            }
-
-            // finalize_response: select top results (sync), fire metadata generation in
-            // background (parallel with Claude's streaming response), return brief file
-            // list to Claude immediately so it can start answering without waiting.
-            if (toolUse.name === "finalize_response" && !hasReranked) {
-              hasReranked = true;
-              const query = enrichedQuery ?? prompt;
-              const deduped = deduplicateResults(allQueryResults);
-
-              // Strip query result content from message history — already accumulated
-              // into allQueryResults, no longer needed in context for Claude's final turn.
-              for (const msg of messages) {
-                if (msg.role === "user" && Array.isArray(msg.content)) {
-                  for (const block of msg.content as Anthropic.ToolResultBlockParam[]) {
-                    if (block.type === "tool_result" && queryToolUseIds.has(block.tool_use_id)) {
-                      block.content = "";
-                    }
-                  }
-                }
-              }
-              logger.info({ conversationId, total: allQueryResults.length, deduped: deduped.length, query }, "Reranking with Haiku");
-
-              onStatus("Reranking…");
-              const top = await rerankWithHaiku(query, deduped, conversationId);
-
-              // Fire Sonnet metadata concurrently with Claude's final response
-              onSourcesPending();
-              metadataPromise = generateSourceMetadata(query, top, conversationId)
-                .then(metadata => { onSources(prompt, query, mergeByFile(metadata)); })
-                .catch(err => { logger.warn({ conversationId, err: String(err) }, "Metadata generation failed"); });
-
-              inFinalPhase = true;
-              onStatus("Generating response…");
-              return {
-                type: "tool_result" as const,
-                tool_use_id: toolUse.id,
-                content: buildFinalContext(top),
-              };
-            }
-
-            if (toolUse.name === "query_repository_code") {
-              const { query } = toolUse.input as { query: string };
-              const preview = query.length > 40 ? query.slice(0, 40) + "…" : query;
-              onStatus(`Querying for "${preview}"`);
-            } else if (toolUse.name === "check_repository_status") {
-              onStatus("Checking repository…");
-            } else {
-              onStatus("Thinking…");
-            }
-
-            const isEmbed = toolUse.name === "embed_repository";
-            if (isEmbed) onStatus("Indexing repository…");
-
-            logger.info({ conversationId, tool: toolUse.name }, "Tool call");
-            const result = await mcpClient.callTool(
-              { name: toolUse.name, arguments: toolUse.input as Record<string, unknown> },
-              undefined,
-              isEmbed ? {
-                onprogress: ({ progress, total, message }) => {
-                  const filename = (message ?? "").split("/").pop() || message;
-                  onStatus(`Embedding ${filename}… (${progress}/${total})`);
-                },
-              } : undefined,
-            );
-
-            // Cache one-time tool results
-            if (ONE_TIME_TOOLS.has(toolUse.name)) {
-              const inputRepoUrl = (toolUse.input as Record<string, unknown>).repo_url as string | undefined;
-              const oneTimeCacheKey = inputRepoUrl ? `${toolUse.name}:${inputRepoUrl}` : toolUse.name;
-              await setCachedToolResult(conversationId, oneTimeCacheKey, JSON.stringify(result.content));
-            }
-
-            // Accumulate query results for batch rerank after search phase
-            if (toolUse.name === "query_repository_code") {
-              queryToolUseIds.add(toolUse.id);
-              try {
-                const text = (result.content as { type: string; text: string }[])
-                  .filter(b => b.type === "text").map(b => b.text).join("");
-                const queryResults: QueryResult[] = JSON.parse(text);
-                allQueryResults.push(...queryResults);
-              } catch (err) {
-                logger.warn({ conversationId, err: String(err) }, "Failed to accumulate query results");
-              }
-            }
-
+      const toolResults: Anthropic.ToolResultBlockParam[] = await Promise.all(
+        toolUseBlocks.map(async (toolUse) => {
+          // Embed budget gate
+          if (toolUse.name === "embed_repository" && await isEmbedOverBudget()) {
+            logger.warn({ conversationId }, "Embed budget exceeded");
             return {
               type: "tool_result" as const,
               tool_use_id: toolUse.id,
-              content: JSON.stringify(result.content),
+              content: JSON.stringify({ error: "Weekly embedding budget exceeded. Please try again on Monday." }),
             };
-          }),
-        );
+          }
 
-        // In the final phase, append the enriched query + instruction as a text block
-        // alongside the tool results so data and instructions stay separate.
-        const finalContent: Anthropic.MessageParam["content"] = inFinalPhase
-          ? [...toolResults, { type: "text", text: `Query: "${enrichedQuery ?? prompt}"\n\nAnswer the user's question based on the code above.` }]
-          : toolResults;
-        messages.push({ role: "user", content: finalContent });
-      }
+          // Synthetic prepare_search — store enriched query, fetch file tree internally
+          if (toolUse.name === "prepare_search") {
+            const { enriched_query, repo_url } = toolUse.input as { enriched_query: string; repo_url: string };
+            enrichedQuery = enriched_query;
+            onStatus("Preparing query…");
+            logger.info({ conversationId, enriched_query }, "prepare_search");
+
+            const fileTreeCacheKey = `get_repository_file_tree:${repo_url}`;
+            let fileTree = await getCachedToolResult(conversationId, fileTreeCacheKey);
+            if (fileTree === null) {
+              const ftResult = await getRepositoryFileTree(repo_url);
+              fileTree = JSON.stringify(ftResult);
+              await setCachedToolResult(conversationId, fileTreeCacheKey, fileTree);
+              logger.info({ conversationId }, "Tool call: get_repository_file_tree");
+            } else {
+              logger.info({ conversationId }, "get_repository_file_tree (cached)");
+            }
+
+            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: fileTree, cache_control: { type: "ephemeral" } }] };
+          }
+
+          // finalize_response: select top results (sync), fire metadata generation in
+          // background (parallel with Claude's streaming response), return brief file
+          // list to Claude immediately so it can start answering without waiting.
+          if (toolUse.name === "finalize_response" && !hasReranked) {
+            hasReranked = true;
+            const query = enrichedQuery ?? prompt;
+            const deduped = deduplicateResults(allQueryResults);
+
+            // Strip query result content from message history — already accumulated
+            // into allQueryResults, no longer needed in context for Claude's final turn.
+            for (const msg of messages) {
+              if (msg.role === "user" && Array.isArray(msg.content)) {
+                for (const block of msg.content as Anthropic.ToolResultBlockParam[]) {
+                  if (block.type === "tool_result" && queryToolUseIds.has(block.tool_use_id)) {
+                    block.content = "";
+                  }
+                }
+              }
+            }
+            logger.info({ conversationId, total: allQueryResults.length, deduped: deduped.length, query }, "Reranking with Haiku");
+
+            onStatus("Reranking…");
+            const top = await rerankWithHaiku(query, deduped, conversationId);
+
+            // Fire Sonnet metadata concurrently with Claude's final response
+            onSourcesPending();
+            metadataPromise = generateSourceMetadata(query, top, conversationId)
+              .then(metadata => { onSources(prompt, query, mergeByFile(metadata)); })
+              .catch(err => { logger.warn({ conversationId, err: String(err) }, "Metadata generation failed"); });
+
+            inFinalPhase = true;
+            onStatus("Generating response…");
+            return {
+              type: "tool_result" as const,
+              tool_use_id: toolUse.id,
+              content: buildFinalContext(top),
+            };
+          }
+
+          // Direct API tool dispatch
+          if (toolUse.name === "query_repository_code") {
+            const { query: q, repo_url } = toolUse.input as { query: string; repo_url: string };
+            const preview = q.length > 40 ? q.slice(0, 40) + "…" : q;
+            onStatus(`Querying for "${preview}"`);
+            logger.info({ conversationId, tool: toolUse.name }, "Tool call");
+            const queryResults = await queryRepositoryCode(q, repo_url);
+            queryToolUseIds.add(toolUse.id);
+            allQueryResults.push(...queryResults);
+            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(queryResults) };
+          }
+
+          if (toolUse.name === "check_repository_status") {
+            const { repo_url } = toolUse.input as { repo_url: string };
+            const cacheKey = `check_repository_status:${repo_url}`;
+            const cached = await getCachedToolResult(conversationId, cacheKey);
+            if (cached !== null) {
+              logger.info({ conversationId, tool: toolUse.name }, "Tool call (cached)");
+              return { type: "tool_result" as const, tool_use_id: toolUse.id, content: cached };
+            }
+            onStatus("Checking repository…");
+            logger.info({ conversationId, tool: toolUse.name }, "Tool call");
+            const statusResult = await checkRepositoryStatus(repo_url);
+            const content = JSON.stringify(statusResult);
+            await setCachedToolResult(conversationId, cacheKey, content);
+            return { type: "tool_result" as const, tool_use_id: toolUse.id, content };
+          }
+
+          if (toolUse.name === "embed_repository") {
+            onStatus("Indexing repository…");
+            logger.info({ conversationId, tool: toolUse.name }, "Tool call");
+            const { repo_url } = toolUse.input as { repo_url: string };
+            const embedResult = await embedRepository(repo_url, (path, index, total) => {
+              const filename = path.split("/").pop() || path;
+              onStatus(`Embedding ${filename}… (${index}/${total})`);
+            });
+            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(embedResult) };
+          }
+
+          if (toolUse.name === "get_repository_code_size") {
+            onStatus("Thinking…");
+            logger.info({ conversationId, tool: toolUse.name }, "Tool call");
+            const { repo_url } = toolUse.input as { repo_url: string };
+            const sizeResult = await getRepositoryCodeSize(repo_url);
+            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(sizeResult) };
+          }
+
+          logger.warn({ conversationId, tool: toolUse.name }, "Unknown tool");
+          return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: `Unknown tool: ${toolUse.name}` }) };
+        }),
+      );
+
+      // In the final phase, append the enriched query + instruction as a text block
+      // alongside the tool results so data and instructions stay separate.
+      const finalContent: Anthropic.MessageParam["content"] = inFinalPhase
+        ? [...toolResults, { type: "text", text: `Query: "${enrichedQuery ?? prompt}"\n\nAnswer the user's question based on the code above.` }]
+        : toolResults;
+      messages.push({ role: "user", content: finalContent });
     }
-
-    if (metadataPromise) await metadataPromise;
-    await setMessages(conversationId, messages);
-  } finally {
-    await mcpClient.close();
   }
+
+  if (metadataPromise) await metadataPromise;
+  await setMessages(conversationId, messages);
 }

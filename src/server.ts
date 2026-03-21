@@ -6,7 +6,7 @@ import { agentQueue, jobEmitters, makeJobId } from "./queue";
 import { generateChallenge, storeChallenge, verifyPoW, POW_DIFFICULTY } from "./pow";
 import { logger } from "./logger";
 
-for (const key of ["ANTHROPIC_API_KEY", "MCP_URL", "MCP_SECRET_TOKEN"]) {
+for (const key of ["ANTHROPIC_API_KEY", "CL_API_URL", "CL_API_KEY"]) {
   if (!process.env[key]) throw new Error(`Missing required env var: ${key}`);
 }
 

@@ -46,26 +46,26 @@ export async function queryRepositoryCode(query: string, repo_url: string): Prom
   return res.json() as Promise<QueryResult[]>;
 }
 
-export async function checkRepositoryStatus(repo_url: string): Promise<RepoStatus> {
+export async function checkRepositoryStatus(repo_url: string, signal?: AbortSignal): Promise<RepoStatus> {
   const url = new URL(`${CL_API_URL}/repo-status`);
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
-  const res = await fetch(url, { headers: apiHeaders() });
+  const res = await fetch(url, { headers: apiHeaders(), signal });
   if (!res.ok) throw new Error(`repo-status failed: ${res.status} ${res.statusText}`);
   return res.json() as Promise<RepoStatus>;
 }
 
-export async function getRepositoryFileTree(repo_url: string): Promise<RepoFileTree> {
+export async function getRepositoryFileTree(repo_url: string, signal?: AbortSignal): Promise<RepoFileTree> {
   const url = new URL(`${CL_API_URL}/repo-file-tree`);
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
-  const res = await fetch(url, { headers: apiHeaders() });
+  const res = await fetch(url, { headers: apiHeaders(), signal });
   if (!res.ok) throw new Error(`repo-file-tree failed: ${res.status} ${res.statusText}`);
   return res.json() as Promise<RepoFileTree>;
 }
 
-export async function getRepositoryCodeSize(repo_url: string): Promise<RepoCodeSize> {
+export async function getRepositoryCodeSize(repo_url: string, signal?: AbortSignal): Promise<RepoCodeSize> {
   const url = new URL(`${CL_API_URL}/repo-code-size`);
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
-  const res = await fetch(url, { headers: apiHeaders() });
+  const res = await fetch(url, { headers: apiHeaders(), signal });
   if (!res.ok) throw new Error(`repo-code-size failed: ${res.status} ${res.statusText}`);
   return res.json() as Promise<RepoCodeSize>;
 }

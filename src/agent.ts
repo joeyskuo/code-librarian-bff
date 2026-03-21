@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
-import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult, getRepoMeta, setRepoMeta, RepoMeta } from "./redis";
+import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult, getRepoMeta, setRepoMetaField } from "./redis";
 import { QueryResult, RankedResult, rerankWithHaiku, generateSourceMetadata } from "./rerank";
 import {
   queryRepositoryCode,
@@ -12,6 +12,8 @@ import {
 import { logger } from "./logger";
 
 const MAX_TURNS = 10;
+const FILE_COUNT_LIMIT = 80;
+const TOTAL_BYTES_LIMIT = 400 * 1024;
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -317,7 +319,9 @@ export async function runAgentStream(
             };
           }
 
-          // Synthetic prepare_search — store enriched query, fetch file tree + size internally
+          // Synthetic prepare_search — validate repo limits and return file tree.
+          // Two checks run in parallel with a shared AbortController so either can
+          // cancel the other's in-flight requests as soon as a limit is exceeded.
           if (toolUse.name === "prepare_search") {
             const { enriched_query, repo_url } = toolUse.input as { enriched_query: string; repo_url: string };
             enrichedQuery = enriched_query;
@@ -327,30 +331,75 @@ export async function runAgentStream(
             const ownerRepo = repo_url.match(/github\.com\/([^/]+\/[^/?#]+)/)?.[1] ?? repo_url;
             const fileTreeCacheKey = `get_repository_file_tree:${repo_url}`;
 
-            const [cachedFileTree, cachedMeta] = await Promise.all([
+            // Pre-fetch Redis state before kicking off parallel checks
+            const [cachedFileTree, repoMeta] = await Promise.all([
               getCachedToolResult(conversationId, fileTreeCacheKey),
               getRepoMeta(ownerRepo),
             ]);
 
-            let fileTreeJson = cachedFileTree;
-            if (fileTreeJson === null || cachedMeta === null) {
-              const [fileTree, codeSize] = await Promise.all([
-                fileTreeJson === null ? getRepositoryFileTree(repo_url) : Promise.resolve(null),
-                cachedMeta === null ? getRepositoryCodeSize(repo_url) : Promise.resolve(null),
+            const controller = new AbortController();
+            const { signal } = controller;
+
+            // Check 1: DB embedding count vs file_count; abort if file count exceeds limit
+            const check1 = async (): Promise<string> => {
+              let fileTreeJson = cachedFileTree;
+              let fileCount = repoMeta.file_count;
+
+              const [dbStatus, fileTree] = await Promise.all([
+                checkRepositoryStatus(repo_url, signal),
+                fileTreeJson === null || fileCount === undefined
+                  ? getRepositoryFileTree(repo_url, signal)
+                  : Promise.resolve(null),
               ]);
+
               if (fileTree !== null) {
+                fileCount = fileTree.files.length;
                 fileTreeJson = JSON.stringify(fileTree.files);
-                await setCachedToolResult(conversationId, fileTreeCacheKey, fileTreeJson);
+                await Promise.all([
+                  setCachedToolResult(conversationId, fileTreeCacheKey, fileTreeJson),
+                  setRepoMetaField(ownerRepo, "file_count", fileCount),
+                ]);
               }
-              if (codeSize !== null) {
-                await setRepoMeta(ownerRepo, { file_count: codeSize.file_count, total_bytes: codeSize.total_bytes });
+
+              logger.info({ conversationId, ownerRepo, embeddings: dbStatus.embeddings, file_count: fileCount }, "Repo status");
+
+              if (fileCount! > FILE_COUNT_LIMIT) {
+                const err = new Error(`Repository has ${fileCount} files, exceeding the limit of ${FILE_COUNT_LIMIT}`);
+                controller.abort(err);
+                throw err;
               }
-              logger.info({ conversationId, ownerRepo, fetchedTree: fileTree !== null, fetchedSize: codeSize !== null }, "Tool call: prepare_search");
-            } else {
-              logger.info({ conversationId, ownerRepo }, "prepare_search (cached)");
+              return fileTreeJson!;
+            };
+
+            // Check 2: total bytes; abort if code size exceeds limit
+            const check2 = async (): Promise<void> => {
+              let totalBytes = repoMeta.total_bytes;
+
+              if (totalBytes === undefined) {
+                const codeSize = await getRepositoryCodeSize(repo_url, signal);
+                totalBytes = codeSize.total_bytes;
+                await setRepoMetaField(ownerRepo, "total_bytes", totalBytes);
+              }
+
+              if (totalBytes > TOTAL_BYTES_LIMIT) {
+                const err = new Error(`Repository is ${(totalBytes / 1024).toFixed(0)} KB, exceeding the limit of ${TOTAL_BYTES_LIMIT / 1024} KB`);
+                controller.abort(err);
+                throw err;
+              }
+            };
+
+            let fileTreeJson: string;
+            try {
+              [fileTreeJson] = await Promise.all([check1(), check2()]);
+            } catch (err) {
+              const reason = signal.aborted && signal.reason instanceof Error
+                ? signal.reason.message
+                : err instanceof Error ? err.message : String(err);
+              logger.warn({ conversationId, ownerRepo, reason }, "prepare_search aborted");
+              return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: reason }), is_error: true };
             }
 
-            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: fileTreeJson!, cache_control: { type: "ephemeral" } }] };
+            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: fileTreeJson, cache_control: { type: "ephemeral" } }] };
           }
 
           // finalize_response: select top results (sync), fire metadata generation in

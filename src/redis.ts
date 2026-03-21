@@ -65,8 +65,6 @@ export async function setCachedToolResult(conversationId: string, toolName: stri
 const REPO_META_TTL_SECONDS = 60 * 60 * 24; // 24 hours
 
 export interface RepoMeta {
-  files: string[];
-  truncated: boolean;
   file_count: number;
   total_bytes: number;
 }

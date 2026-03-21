@@ -325,25 +325,32 @@ export async function runAgentStream(
             logger.info({ conversationId, enriched_query }, "prepare_search");
 
             const ownerRepo = repo_url.match(/github\.com\/([^/]+\/[^/?#]+)/)?.[1] ?? repo_url;
-            let meta = await getRepoMeta(ownerRepo);
-            if (meta === null) {
+            const fileTreeCacheKey = `get_repository_file_tree:${repo_url}`;
+
+            const [cachedFileTree, cachedMeta] = await Promise.all([
+              getCachedToolResult(conversationId, fileTreeCacheKey),
+              getRepoMeta(ownerRepo),
+            ]);
+
+            let fileTreeJson = cachedFileTree;
+            if (fileTreeJson === null || cachedMeta === null) {
               const [fileTree, codeSize] = await Promise.all([
-                getRepositoryFileTree(repo_url),
-                getRepositoryCodeSize(repo_url),
+                fileTreeJson === null ? getRepositoryFileTree(repo_url) : Promise.resolve(null),
+                cachedMeta === null ? getRepositoryCodeSize(repo_url) : Promise.resolve(null),
               ]);
-              meta = {
-                files: fileTree.files,
-                truncated: fileTree.truncated,
-                file_count: codeSize.file_count,
-                total_bytes: codeSize.total_bytes,
-              };
-              await setRepoMeta(ownerRepo, meta);
-              logger.info({ conversationId, ownerRepo, file_count: meta.file_count, total_bytes: meta.total_bytes }, "Tool call: file_tree + code_size");
+              if (fileTree !== null) {
+                fileTreeJson = JSON.stringify(fileTree.files);
+                await setCachedToolResult(conversationId, fileTreeCacheKey, fileTreeJson);
+              }
+              if (codeSize !== null) {
+                await setRepoMeta(ownerRepo, { file_count: codeSize.file_count, total_bytes: codeSize.total_bytes });
+              }
+              logger.info({ conversationId, ownerRepo, fetchedTree: fileTree !== null, fetchedSize: codeSize !== null }, "Tool call: prepare_search");
             } else {
-              logger.info({ conversationId, ownerRepo }, "Repo meta (cached)");
+              logger.info({ conversationId, ownerRepo }, "prepare_search (cached)");
             }
 
-            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: JSON.stringify(meta), cache_control: { type: "ephemeral" } }] };
+            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: fileTreeJson!, cache_control: { type: "ephemeral" } }] };
           }
 
           // finalize_response: select top results (sync), fire metadata generation in

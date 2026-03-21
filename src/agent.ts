@@ -1,14 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
-import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult, getRepoMeta, setRepoMetaField, isRepoPrepared, markRepoPrepared } from "./redis";
+import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult, getRepoMeta, setRepoMetaField, getPreparedEmbeddings, markRepoPrepared } from "./redis";
 import { QueryResult, RankedResult, rerankWithHaiku, generateSourceMetadata } from "./rerank";
-import {
-  queryRepositoryCode,
-  checkRepositoryStatus,
-  getRepositoryFileTree,
-  getRepositoryCodeSize,
-  embedRepository,
-} from "./code-librarian-client";
+import { queryRepositoryCode, checkRepositoryStatus, getRepositoryFileTree, getRepositoryCodeSize, embedRepository } from "./code-librarian-client";
 import { logger } from "./logger";
 
 const MAX_TURNS = 10;
@@ -34,7 +28,8 @@ const prepareSearchTool: Anthropic.Tool = {
   name: "prepare_search",
   description:
     "Call this once before issuing any queries. Provide an enriched query derived from the user's question " +
-    "and the repository URL. Returns the repository file tree to help you form targeted queries. " +
+    "and the repository URL. Returns the repository file tree and current embedding count. " +
+    "If embeddings is 0, use embed_repository before querying. " +
     "The enriched query is recorded as the ground truth for final relevance ranking across all search results.",
   input_schema: {
     type: "object" as const,
@@ -76,45 +71,13 @@ const staticTools: Anthropic.Tool[] = [
     },
   },
   {
-    name: "check_repository_status",
-    description:
-      "Check if a repository has embeddings, so that it is able to be queried.\n\n" +
-      "Use this before querying a repository to confirm it has been embedded. " +
-      "If embeddings is 0, the repository must be embedded first using embed_repository.\n\n" +
-      "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
-      "Returns: repo (str), embeddings (int).",
-    input_schema: {
-      type: "object" as const,
-      properties: {
-        repo_url: { type: "string" },
-      },
-      required: ["repo_url"],
-    },
-  },
-  {
     name: "embed_repository",
     description:
       "Embed a GitHub repository so it can be queried.\n\n" +
       "Initiates the embedding process for all code files in the repository. " +
-      "Run this if check_repository_status shows 0 embeddings.\n\n" +
+      "Run this if prepare_search returns embeddings: 0.\n\n" +
       "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
       "Returns: repo (str), status (str), files (int).",
-    input_schema: {
-      type: "object" as const,
-      properties: {
-        repo_url: { type: "string" },
-      },
-      required: ["repo_url"],
-    },
-  },
-  {
-    name: "get_repository_code_size",
-    description:
-      "Get the code size of a repository: file count and total bytes.\n\n" +
-      "Use this only if check_repository_status shows 0 embeddings and you need to decide whether " +
-      "to proceed with embedding — e.g. if the repo has too many files or exceeds an allowed file size total.\n\n" +
-      "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
-      "Returns: repo (str), file_count (int), total_bytes (int).",
     input_schema: {
       type: "object" as const,
       properties: {
@@ -332,22 +295,23 @@ export async function runAgentStream(
             const fileTreeCacheKey = `get_repository_file_tree:${repo_url}`;
 
             // Pre-fetch Redis state before kicking off parallel checks
-            const [prepared, cachedFileTree, repoMeta] = await Promise.all([
-              isRepoPrepared(conversationId, ownerRepo),
+            const [preparedEmbeddings, cachedFileTree, repoMeta] = await Promise.all([
+              getPreparedEmbeddings(conversationId, ownerRepo),
               getCachedToolResult(conversationId, fileTreeCacheKey),
               getRepoMeta(ownerRepo),
             ]);
 
-            if (prepared && cachedFileTree !== null) {
+            if (preparedEmbeddings !== null && cachedFileTree !== null) {
               logger.info({ conversationId, ownerRepo }, "prepare_search (already done)");
-              return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: cachedFileTree, cache_control: { type: "ephemeral" } }] };
+              const result = JSON.stringify({ files: JSON.parse(cachedFileTree), embeddings: preparedEmbeddings });
+              return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: result, cache_control: { type: "ephemeral" } }] };
             }
 
             const controller = new AbortController();
             const { signal } = controller;
 
             // Check 1: DB embedding count vs file_count; abort if file count exceeds limit
-            const check1 = async (): Promise<string> => {
+            const check1 = async (): Promise<{ fileTreeJson: string; embeddings: number }> => {
               let fileTreeJson = cachedFileTree;
               let fileCount = repoMeta.file_count;
 
@@ -374,7 +338,7 @@ export async function runAgentStream(
                 controller.abort(err);
                 throw err;
               }
-              return fileTreeJson!;
+              return { fileTreeJson: fileTreeJson!, embeddings: dbStatus.embeddings };
             };
 
             // Check 2: total bytes; abort if code size exceeds limit
@@ -395,8 +359,9 @@ export async function runAgentStream(
             };
 
             let fileTreeJson: string;
+            let embeddings: number;
             try {
-              [fileTreeJson] = await Promise.all([check1(), check2()]);
+              [{ fileTreeJson, embeddings }] = await Promise.all([check1(), check2()]);
             } catch (err) {
               const reason = signal.aborted && signal.reason instanceof Error
                 ? signal.reason.message
@@ -405,8 +370,9 @@ export async function runAgentStream(
               return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: reason }), is_error: true };
             }
 
-            await markRepoPrepared(conversationId, ownerRepo);
-            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: fileTreeJson, cache_control: { type: "ephemeral" } }] };
+            await markRepoPrepared(conversationId, ownerRepo, embeddings);
+            const result = JSON.stringify({ files: JSON.parse(fileTreeJson), embeddings });
+            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: result, cache_control: { type: "ephemeral" } }] };
           }
 
           // finalize_response: select top results (sync), fire metadata generation in
@@ -460,22 +426,6 @@ export async function runAgentStream(
             return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(queryResults) };
           }
 
-          if (toolUse.name === "check_repository_status") {
-            const { repo_url } = toolUse.input as { repo_url: string };
-            const cacheKey = `check_repository_status:${repo_url}`;
-            const cached = await getCachedToolResult(conversationId, cacheKey);
-            if (cached !== null) {
-              logger.info({ conversationId, tool: toolUse.name }, "Tool call (cached)");
-              return { type: "tool_result" as const, tool_use_id: toolUse.id, content: cached };
-            }
-            onStatus("Checking repository…");
-            logger.info({ conversationId, tool: toolUse.name }, "Tool call");
-            const statusResult = await checkRepositoryStatus(repo_url);
-            const content = JSON.stringify(statusResult);
-            await setCachedToolResult(conversationId, cacheKey, content);
-            return { type: "tool_result" as const, tool_use_id: toolUse.id, content };
-          }
-
           if (toolUse.name === "embed_repository") {
             onStatus("Indexing repository…");
             logger.info({ conversationId, tool: toolUse.name }, "Tool call");
@@ -485,14 +435,6 @@ export async function runAgentStream(
               onStatus(`Embedding ${filename}… (${index}/${total})`);
             });
             return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(embedResult) };
-          }
-
-          if (toolUse.name === "get_repository_code_size") {
-            onStatus("Thinking…");
-            logger.info({ conversationId, tool: toolUse.name }, "Tool call");
-            const { repo_url } = toolUse.input as { repo_url: string };
-            const sizeResult = await getRepositoryCodeSize(repo_url);
-            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(sizeResult) };
           }
 
           logger.warn({ conversationId, tool: toolUse.name }, "Unknown tool");

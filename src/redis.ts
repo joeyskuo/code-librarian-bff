@@ -78,12 +78,14 @@ export async function getRepoMeta(ownerRepo: string): Promise<Partial<RepoMeta>>
   return result;
 }
 
-export async function isRepoPrepared(conversationId: string, ownerRepo: string): Promise<boolean> {
-  return (await redis.exists(`conversation:${conversationId}:prepared:${ownerRepo}`)) === 1;
+// Returns the cached embedding count if prepare_search has already run for this repo, null otherwise.
+export async function getPreparedEmbeddings(conversationId: string, ownerRepo: string): Promise<number | null> {
+  const val = await redis.get(`conversation:${conversationId}:prepared:${ownerRepo}`);
+  return val !== null ? parseInt(val, 10) : null;
 }
 
-export async function markRepoPrepared(conversationId: string, ownerRepo: string): Promise<void> {
-  await redis.set(`conversation:${conversationId}:prepared:${ownerRepo}`, "1", "EX", SESSION_TTL_SECONDS);
+export async function markRepoPrepared(conversationId: string, ownerRepo: string, embeddings: number): Promise<void> {
+  await redis.set(`conversation:${conversationId}:prepared:${ownerRepo}`, String(embeddings), "EX", SESSION_TTL_SECONDS);
 }
 
 // Writes a single field so parallel checks don't clobber each other.

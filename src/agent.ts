@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
 import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult, getRepoMeta, setRepoMetaField, getPreparedEmbeddings, markRepoPrepared } from "./redis";
 import { QueryResult, RankedResult, rerankWithHaiku, generateSourceMetadata } from "./rerank";
-import { queryRepositoryCode, checkRepositoryStatus, getRepositoryFileTree, getRepositoryCodeSize, embedRepository } from "./code-librarian-client";
+import { queryRepositoryCode, checkRepositoryStatus, getRepositoryFileTree, getRepositoryCodeSize, embedRepository, embedQuery } from "./code-librarian-client";
 import { logger } from "./logger";
 
 const MAX_TURNS = 10;
@@ -430,10 +430,15 @@ export async function runAgentStream(
             onStatus("Indexing repository…");
             logger.info({ conversationId, tool: toolUse.name }, "Tool call");
             const { repo_url } = toolUse.input as { repo_url: string };
-            const embedResult = await embedRepository(repo_url, (path, index, total) => {
-              const filename = path.split("/").pop() || path;
-              onStatus(`Embedding ${filename}… (${index}/${total})`);
-            });
+            const [embedResult] = await Promise.all([
+              embedRepository(repo_url, (path, index, total) => {
+                const filename = path.split("/").pop() || path;
+                onStatus(`Embedding ${filename}… (${index}/${total})`);
+              }),
+              embedQuery(enrichedQuery ?? prompt, repo_url).catch(err => {
+                logger.warn({ conversationId, err: String(err) }, "Query pre-embedding failed");
+              }),
+            ]);
             return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(embedResult) };
           }
 

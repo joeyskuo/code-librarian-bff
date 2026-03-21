@@ -70,6 +70,16 @@ export async function getRepositoryCodeSize(repo_url: string, signal?: AbortSign
   return res.json() as Promise<RepoCodeSize>;
 }
 
+export async function embedQuery(query: string, repo_url: string, signal?: AbortSignal): Promise<void> {
+  const res = await fetch(`${CL_API_URL}/embed-query`, {
+    method: "POST",
+    headers: apiHeaders(),
+    body: JSON.stringify({ query, repo_url: normalizeGitHubUrl(repo_url) }),
+    signal,
+  });
+  if (!res.ok) throw new Error(`embed-query failed: ${res.status} ${res.statusText}`);
+}
+
 export async function embedRepository(
   repo_url: string,
   onProgress?: (path: string, index: number, total: number) => void,

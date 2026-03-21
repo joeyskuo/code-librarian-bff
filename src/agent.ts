@@ -1,8 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
-import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult, getRepoMeta, setRepoMetaField, getPreparedEmbeddings, markRepoPrepared } from "./redis";
+import {
+  getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage,
+  isEmbedOverBudget, getCachedToolResult, setCachedToolResult,
+  getRepoMeta, setRepoMetaField, getPreparedEmbeddings, markRepoPrepared,
+} from "./redis";
 import { QueryResult, RankedResult, rerankWithHaiku, generateSourceMetadata } from "./rerank";
-import { queryRepositoryCode, checkRepositoryStatus, getRepositoryFileTree, getRepositoryCodeSize, embedRepository, embedQuery } from "./code-librarian-client";
+import {
+  queryRepositoryCode, checkRepositoryStatus, getRepositoryFileTree,
+  getRepositoryCodeSize, embedRepository, embedQuery,
+} from "./code-librarian-client";
 import { logger } from "./logger";
 
 const MAX_TURNS = 10;
@@ -53,21 +60,25 @@ const prepareSearchTool: Anthropic.Tool = {
 
 const staticTools: Anthropic.Tool[] = [
   {
-    name: "query_repository_code",
+    name: "run_queries",
     description:
-      "Search the codebase to find code relevant to answering a question about a repository.\n\n" +
-      "Use this to retrieve context from the codebase when answering questions about how something works, " +
-      "where logic lives, what a piece of code does, or what technologies and frameworks are used. " +
-      "Query with natural language describing what you're trying to understand.\n\n" +
+      "Run up to 3 targeted semantic searches against the repository in parallel.\n\n" +
+      "Use the file tree from prepare_search to write queries that reference specific files, " +
+      "directories, or modules. Issue all queries in a single call — each should cover a " +
+      "distinct aspect of the question.\n\n" +
       "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
-      "Returns a list of matches, each with: filename, file_path, file_url, content, similarity (0-1), start_line, end_line.",
+      "Returns combined matches with: filename, file_path, file_url, content, similarity (0-1), start_line, end_line.",
     input_schema: {
       type: "object" as const,
       properties: {
-        query: { type: "string" },
+        queries: {
+          type: "array",
+          description: "Up to 3 targeted queries, each focused on a distinct aspect of the question.",
+          items: { type: "string" },
+        },
         repo_url: { type: "string" },
       },
-      required: ["query", "repo_url"],
+      required: ["queries", "repo_url"],
     },
   },
   {
@@ -414,16 +425,16 @@ export async function runAgentStream(
             };
           }
 
-          // Direct API tool dispatch
-          if (toolUse.name === "query_repository_code") {
-            const { query: q, repo_url } = toolUse.input as { query: string; repo_url: string };
-            const preview = q.length > 40 ? q.slice(0, 40) + "…" : q;
-            onStatus(`Querying for "${preview}"`);
-            logger.info({ conversationId, tool: toolUse.name }, "Tool call");
-            const queryResults = await queryRepositoryCode(q, repo_url);
+          if (toolUse.name === "run_queries") {
+            const { queries, repo_url } = toolUse.input as { queries: string[]; repo_url: string };
+            const limited = queries.slice(0, 3);
+            onStatus(`Searching…`);
+            logger.info({ conversationId, queries: limited }, "run_queries");
+            const results = await Promise.all(limited.map(q => queryRepositoryCode(q, repo_url)));
+            const combined = results.flat();
             queryToolUseIds.add(toolUse.id);
-            allQueryResults.push(...queryResults);
-            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(queryResults) };
+            allQueryResults.push(...combined);
+            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(combined) };
           }
 
           if (toolUse.name === "embed_repository") {

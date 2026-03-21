@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { trace, context, SpanStatusCode } from "@opentelemetry/api";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
 import {
   getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage,
@@ -17,6 +18,7 @@ const FILE_COUNT_LIMIT = 80;
 const TOTAL_BYTES_LIMIT = 400 * 1024;
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+const tracer = trace.getTracer("code-librarian-bff");
 
 const finalizeResponseTool: Anthropic.Tool = {
   name: "finalize_response",
@@ -144,6 +146,31 @@ export async function runAgentStream(
   onStatus: (text: string) => void,
   onSources: (originalPrompt: string, query: string, results: RankedResult[]) => void,
   onSourcesPending: () => void = () => {},
+): Promise<void> {
+  const agentSpan = tracer.startSpan("agent", {
+    attributes: { "langfuse.session.id": conversationId, "input.value": prompt },
+  });
+
+  await context.with(trace.setSpan(context.active(), agentSpan), async () => {
+    try {
+      await runAgentStreamInner(prompt, conversationId, onDelta, onStatus, onSources, onSourcesPending);
+    } catch (err) {
+      agentSpan.recordException(err as Error);
+      agentSpan.setStatus({ code: SpanStatusCode.ERROR, message: String(err) });
+      throw err;
+    } finally {
+      agentSpan.end();
+    }
+  });
+}
+
+async function runAgentStreamInner(
+  prompt: string,
+  conversationId: string,
+  onDelta: (text: string) => void,
+  onStatus: (text: string) => void,
+  onSources: (originalPrompt: string, query: string, results: RankedResult[]) => void,
+  onSourcesPending: () => void,
 ): Promise<void> {
   if (await isOverBudget()) {
     logger.warn({ conversationId }, "Claude budget exceeded");
@@ -297,8 +324,11 @@ export async function runAgentStream(
           // Two checks run in parallel with a shared AbortController so either can
           // cancel the other's in-flight requests as soon as a limit is exceeded.
           if (toolUse.name === "prepare_search") {
+            return await tracer.startActiveSpan("prepare_search", async (span) => {
+              try {
             const { enriched_query, repo_url } = toolUse.input as { enriched_query: string; repo_url: string };
             enrichedQuery = enriched_query;
+            span.setAttributes({ "input.value": JSON.stringify({ enriched_query, repo_url }) });
             onStatus("Preparing query…");
             logger.info({ conversationId, enriched_query }, "prepare_search");
 
@@ -315,7 +345,8 @@ export async function runAgentStream(
             if (preparedEmbeddings !== null && cachedFileTree !== null) {
               logger.info({ conversationId, ownerRepo }, "prepare_search (already done)");
               const result = JSON.stringify({ files: JSON.parse(cachedFileTree), embeddings: preparedEmbeddings });
-              return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: result, cache_control: { type: "ephemeral" } }] };
+              span.setAttribute("output.value", result);
+              return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text" as const, text: result, cache_control: { type: "ephemeral" as const } }] };
             }
 
             const controller = new AbortController();
@@ -383,13 +414,24 @@ export async function runAgentStream(
 
             await markRepoPrepared(conversationId, ownerRepo, embeddings);
             const result = JSON.stringify({ files: JSON.parse(fileTreeJson), embeddings });
-            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: result, cache_control: { type: "ephemeral" } }] };
+            span.setAttribute("output.value", result);
+            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text" as const, text: result, cache_control: { type: "ephemeral" as const } }] };
+              } catch (err) {
+                span.recordException(err as Error);
+                span.setStatus({ code: SpanStatusCode.ERROR });
+                throw err;
+              } finally {
+                span.end();
+              }
+            });
           }
 
           // finalize_response: select top results (sync), fire metadata generation in
           // background (parallel with Claude's streaming response), return brief file
           // list to Claude immediately so it can start answering without waiting.
           if (toolUse.name === "finalize_response" && !hasReranked) {
+            return await tracer.startActiveSpan("finalize_response", async (span) => {
+              try {
             hasReranked = true;
             const query = enrichedQuery ?? prompt;
             const deduped = deduplicateResults(allQueryResults);
@@ -418,29 +460,53 @@ export async function runAgentStream(
 
             inFinalPhase = true;
             onStatus("Generating response…");
+            span.setAttributes({ "input.value": JSON.stringify({ query, results_count: deduped.length }), "output.value": JSON.stringify({ top_count: top.length }) });
             return {
               type: "tool_result" as const,
               tool_use_id: toolUse.id,
               content: buildFinalContext(top),
             };
+              } catch (err) {
+                span.recordException(err as Error);
+                span.setStatus({ code: SpanStatusCode.ERROR });
+                throw err;
+              } finally {
+                span.end();
+              }
+            });
           }
 
           if (toolUse.name === "run_queries") {
+            return await tracer.startActiveSpan("run_queries", async (span) => {
+              try {
             const { queries, repo_url } = toolUse.input as { queries: string[]; repo_url: string };
             const limited = queries.slice(0, 3);
+            span.setAttributes({ "input.value": JSON.stringify({ queries: limited, repo_url }) });
             onStatus(`Searching…`);
             logger.info({ conversationId, queries: limited }, "run_queries");
             const results = await Promise.all(limited.map(q => queryRepositoryCode(q, repo_url)));
             const combined = results.flat();
             queryToolUseIds.add(toolUse.id);
             allQueryResults.push(...combined);
+            span.setAttribute("output.value", JSON.stringify({ results_count: combined.length }));
             return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(combined) };
+              } catch (err) {
+                span.recordException(err as Error);
+                span.setStatus({ code: SpanStatusCode.ERROR });
+                throw err;
+              } finally {
+                span.end();
+              }
+            });
           }
 
           if (toolUse.name === "embed_repository") {
+            return await tracer.startActiveSpan("embed_repository", async (span) => {
+              try {
             onStatus("Indexing repository…");
             logger.info({ conversationId, tool: toolUse.name }, "Tool call");
             const { repo_url } = toolUse.input as { repo_url: string };
+            span.setAttribute("input.value", JSON.stringify({ repo_url }));
             const [embedResult] = await Promise.all([
               embedRepository(repo_url, (path, index, total) => {
                 const filename = path.split("/").pop() || path;
@@ -450,7 +516,16 @@ export async function runAgentStream(
                 logger.warn({ conversationId, err: String(err) }, "Query pre-embedding failed");
               }),
             ]);
+            span.setAttribute("output.value", JSON.stringify(embedResult));
             return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(embedResult) };
+              } catch (err) {
+                span.recordException(err as Error);
+                span.setStatus({ code: SpanStatusCode.ERROR });
+                throw err;
+              } finally {
+                span.end();
+              }
+            });
           }
 
           logger.warn({ conversationId, tool: toolUse.name }, "Unknown tool");

@@ -1,4 +1,5 @@
 import "dotenv/config";
+import "./instrumentation";
 import cors from "cors";
 import express, { Request, Response } from "express";
 import { EventEmitter } from "events";

@@ -78,6 +78,14 @@ export async function getRepoMeta(ownerRepo: string): Promise<Partial<RepoMeta>>
   return result;
 }
 
+export async function isRepoPrepared(conversationId: string, ownerRepo: string): Promise<boolean> {
+  return (await redis.exists(`conversation:${conversationId}:prepared:${ownerRepo}`)) === 1;
+}
+
+export async function markRepoPrepared(conversationId: string, ownerRepo: string): Promise<void> {
+  await redis.set(`conversation:${conversationId}:prepared:${ownerRepo}`, "1", "EX", SESSION_TTL_SECONDS);
+}
+
 // Writes a single field so parallel checks don't clobber each other.
 export async function setRepoMetaField(ownerRepo: string, field: keyof RepoMeta, value: number): Promise<void> {
   const pipeline = redis.pipeline();

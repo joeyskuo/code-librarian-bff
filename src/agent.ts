@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
-import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult, getRepoMeta, setRepoMetaField } from "./redis";
+import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult, getRepoMeta, setRepoMetaField, isRepoPrepared, markRepoPrepared } from "./redis";
 import { QueryResult, RankedResult, rerankWithHaiku, generateSourceMetadata } from "./rerank";
 import {
   queryRepositoryCode,
@@ -332,10 +332,16 @@ export async function runAgentStream(
             const fileTreeCacheKey = `get_repository_file_tree:${repo_url}`;
 
             // Pre-fetch Redis state before kicking off parallel checks
-            const [cachedFileTree, repoMeta] = await Promise.all([
+            const [prepared, cachedFileTree, repoMeta] = await Promise.all([
+              isRepoPrepared(conversationId, ownerRepo),
               getCachedToolResult(conversationId, fileTreeCacheKey),
               getRepoMeta(ownerRepo),
             ]);
+
+            if (prepared && cachedFileTree !== null) {
+              logger.info({ conversationId, ownerRepo }, "prepare_search (already done)");
+              return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: cachedFileTree, cache_control: { type: "ephemeral" } }] };
+            }
 
             const controller = new AbortController();
             const { signal } = controller;
@@ -399,6 +405,7 @@ export async function runAgentStream(
               return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: reason }), is_error: true };
             }
 
+            await markRepoPrepared(conversationId, ownerRepo);
             return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: fileTreeJson, cache_control: { type: "ephemeral" } }] };
           }
 

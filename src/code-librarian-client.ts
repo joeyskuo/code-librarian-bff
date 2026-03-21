@@ -1,3 +1,4 @@
+import { propagation, context } from "@opentelemetry/api";
 import { QueryResult } from "./rerank";
 
 const CL_API_URL = process.env.CL_API_URL ?? "";
@@ -10,7 +11,9 @@ function normalizeGitHubUrl(url: string): string {
 }
 
 function apiHeaders(): Record<string, string> {
-  return { "Content-Type": "application/json", "X-API-KEY": CL_API_KEY };
+  const headers: Record<string, string> = { "Content-Type": "application/json", "X-API-KEY": CL_API_KEY };
+  propagation.inject(context.active(), headers);
+  return headers;
 }
 
 export interface RepoStatus {
@@ -34,6 +37,7 @@ export interface EmbedResult {
   repo: string;
   status: string;
   files: number;
+  failed: number;
 }
 
 export async function queryRepositoryCode(query: string, repo_url: string): Promise<QueryResult[]> {
@@ -70,16 +74,6 @@ export async function getRepositoryCodeSize(repo_url: string, signal?: AbortSign
   return res.json() as Promise<RepoCodeSize>;
 }
 
-export async function embedQuery(query: string, repo_url: string, signal?: AbortSignal): Promise<void> {
-  const res = await fetch(`${CL_API_URL}/embed-query`, {
-    method: "POST",
-    headers: apiHeaders(),
-    body: JSON.stringify({ query, repo_url: normalizeGitHubUrl(repo_url) }),
-    signal,
-  });
-  if (!res.ok) throw new Error(`embed-query failed: ${res.status} ${res.statusText}`);
-}
-
 export async function embedRepository(
   repo_url: string,
   onProgress?: (path: string, index: number, total: number) => void,
@@ -105,11 +99,11 @@ export async function embedRepository(
     buffer = lines.pop()!;
     for (const line of lines) {
       if (!line.trim()) continue;
-      const event = JSON.parse(line) as { type: string; path?: string; index?: number; total?: number; repo?: string; status?: string; files?: number };
-      if (event.type === "file" && onProgress) {
+      const event = JSON.parse(line) as { type: string; path?: string; index?: number; total?: number; repo?: string; status?: string; files?: number; failed?: number };
+      if ((event.type === "file" || event.type === "file_error") && onProgress) {
         onProgress(event.path!, event.index!, event.total!);
       } else if (event.type === "done") {
-        result = { repo: event.repo!, status: event.status!, files: event.files! };
+        result = { repo: event.repo!, status: event.status!, files: event.files!, failed: event.failed ?? 0 };
       }
     }
   }

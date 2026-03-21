@@ -9,7 +9,7 @@ import {
 import { QueryResult, RankedResult, rerankWithHaiku, generateSourceMetadata } from "./rerank";
 import {
   queryRepositoryCode, checkRepositoryStatus, getRepositoryFileTree,
-  getRepositoryCodeSize, embedRepository, embedQuery,
+  getRepositoryCodeSize, embedRepository,
 } from "./code-librarian-client";
 import { logger } from "./logger";
 
@@ -507,15 +507,10 @@ async function runAgentStreamInner(
             logger.info({ conversationId, tool: toolUse.name }, "Tool call");
             const { repo_url } = toolUse.input as { repo_url: string };
             span.setAttribute("input.value", JSON.stringify({ repo_url }));
-            const [embedResult] = await Promise.all([
-              embedRepository(repo_url, (path, index, total) => {
-                const filename = path.split("/").pop() || path;
-                onStatus(`Embedding ${filename}… (${index}/${total})`);
-              }),
-              embedQuery(enrichedQuery ?? prompt, repo_url).catch(err => {
-                logger.warn({ conversationId, err: String(err) }, "Query pre-embedding failed");
-              }),
-            ]);
+            const embedResult = await embedRepository(repo_url, (path, index, total) => {
+              const filename = path.split("/").pop() || path;
+              onStatus(`Embedding ${filename}… (${index}/${total})`);
+            });
             span.setAttribute("output.value", JSON.stringify(embedResult));
             return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(embedResult) };
               } catch (err) {

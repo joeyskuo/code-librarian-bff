@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { SYSTEM_PROMPT } from "./prompts/system-prompt";
-import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult } from "./redis";
+import { getMessages, setMessages, isOverBudget, isConversationOverBudget, recordUsage, isEmbedOverBudget, getCachedToolResult, setCachedToolResult, getRepoMeta, setRepoMeta, RepoMeta } from "./redis";
 import { QueryResult, RankedResult, rerankWithHaiku, generateSourceMetadata } from "./rerank";
 import {
   queryRepositoryCode,
@@ -317,25 +317,33 @@ export async function runAgentStream(
             };
           }
 
-          // Synthetic prepare_search — store enriched query, fetch file tree internally
+          // Synthetic prepare_search — store enriched query, fetch file tree + size internally
           if (toolUse.name === "prepare_search") {
             const { enriched_query, repo_url } = toolUse.input as { enriched_query: string; repo_url: string };
             enrichedQuery = enriched_query;
             onStatus("Preparing query…");
             logger.info({ conversationId, enriched_query }, "prepare_search");
 
-            const fileTreeCacheKey = `get_repository_file_tree:${repo_url}`;
-            let fileTree = await getCachedToolResult(conversationId, fileTreeCacheKey);
-            if (fileTree === null) {
-              const ftResult = await getRepositoryFileTree(repo_url);
-              fileTree = JSON.stringify(ftResult);
-              await setCachedToolResult(conversationId, fileTreeCacheKey, fileTree);
-              logger.info({ conversationId }, "Tool call: get_repository_file_tree");
+            const ownerRepo = repo_url.match(/github\.com\/([^/]+\/[^/?#]+)/)?.[1] ?? repo_url;
+            let meta = await getRepoMeta(ownerRepo);
+            if (meta === null) {
+              const [fileTree, codeSize] = await Promise.all([
+                getRepositoryFileTree(repo_url),
+                getRepositoryCodeSize(repo_url),
+              ]);
+              meta = {
+                files: fileTree.files,
+                truncated: fileTree.truncated,
+                file_count: codeSize.file_count,
+                total_bytes: codeSize.total_bytes,
+              };
+              await setRepoMeta(ownerRepo, meta);
+              logger.info({ conversationId, ownerRepo, file_count: meta.file_count, total_bytes: meta.total_bytes }, "Tool call: file_tree + code_size");
             } else {
-              logger.info({ conversationId }, "get_repository_file_tree (cached)");
+              logger.info({ conversationId, ownerRepo }, "Repo meta (cached)");
             }
 
-            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: fileTree, cache_control: { type: "ephemeral" } }] };
+            return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text", text: JSON.stringify(meta), cache_control: { type: "ephemeral" } }] };
           }
 
           // finalize_response: select top results (sync), fire metadata generation in

@@ -62,6 +62,24 @@ export async function setCachedToolResult(conversationId: string, toolName: stri
   await redis.set(`conversation:${conversationId}:tool:${toolName}`, result, "EX", SESSION_TTL_SECONDS);
 }
 
+const REPO_META_TTL_SECONDS = 60 * 60 * 24; // 24 hours
+
+export interface RepoMeta {
+  files: string[];
+  truncated: boolean;
+  file_count: number;
+  total_bytes: number;
+}
+
+export async function getRepoMeta(ownerRepo: string): Promise<RepoMeta | null> {
+  const data = await redis.get(`repo:${ownerRepo}`);
+  return data ? JSON.parse(data) as RepoMeta : null;
+}
+
+export async function setRepoMeta(ownerRepo: string, meta: RepoMeta): Promise<void> {
+  await redis.set(`repo:${ownerRepo}`, JSON.stringify(meta), "EX", REPO_META_TTL_SECONDS);
+}
+
 const CACHE_WRITE_COST_PER_M = 3.75;
 const CACHE_READ_COST_PER_M = 0.30;
 

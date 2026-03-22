@@ -87,6 +87,10 @@ app.post("/agent/stream", async (req: Request, res: Response) => {
   });
 });
 
-app.listen(PORT, () => {
-  logger.info(`BFF server running on port ${PORT}`);
+// Drain jobs left in Redis from previous runs — they have no in-memory emitter
+// and would be silently skipped by the worker anyway.
+agentQueue.drain().then(() => {
+  app.listen(PORT, () => {
+    logger.info(`BFF server running on port ${PORT}`);
+  });
 });

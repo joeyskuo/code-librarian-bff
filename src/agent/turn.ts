@@ -34,9 +34,6 @@ export async function runTurn(
   const { getTurnText, clearStatusInterval } = attachStreamHandlers(stream, state, callbacks, onDelta);
 
   // In the final phase, await Claude and metadata generation in parallel.
-  // Metadata was kicked off during finalize_response tool handling; using
-  // Promise.all here ensures Node.js schedules both concurrently rather
-  // than sequencing them if the Anthropic API queues concurrent Sonnet calls.
   const [response] = await Promise.all([
     stream.finalMessage().finally(clearStatusInterval),
     state.inFinalPhase && state.metadataPromise

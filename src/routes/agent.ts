@@ -1,4 +1,6 @@
 import express, { Request, Response } from 'express';
+import { logger } from "../lib/logger";
+import { agentQueue, jobEmitters, makeJobId } from "../infra/queue";
 import { generateChallenge, storeChallenge, verifyPoW, POW_DIFFICULTY } from "../auth/pow";
 
 interface AgentRequest {
@@ -19,6 +21,16 @@ router.post('/stream', async (req: Request, res: Response) => {
 
     // chat interface primary input
     const { prompt, conversationId } = req.body as AgentRequest;
+
+    if (!prompt) {
+        return res.status(400).json({ error: "Missing required field: prompt"});
+    }
+
+    const resolvedConversationId = conversationId ?? crypto.randomUUID();
+    const jobId = makeJobId(resolvedConversationId, prompt);
+    const isDuplicate = jobEmitters.has(jobId);
+
+    logger.info({ conversationId: resolvedConversationId, jobId, duplicate: isDuplicate }, "Request");
 
     res.end();
 })

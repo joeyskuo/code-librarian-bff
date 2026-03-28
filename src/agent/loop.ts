@@ -1,7 +1,7 @@
-import { getMessages, setMessages, isOverBudget, isConversationOverBudget } from "../redis";
+import { getMessages, setMessages, isOverBudget, isConversationOverBudget } from "../infra/redis";
 import { AgentState, ToolCallbacks } from "../tools";
-import { RankedResult } from "../rerank";
-import { logger } from "../logger";
+import { RankedResult } from "./rerank";
+import { logger } from "../lib/logger";
 import { runTurn } from "./turn";
 
 const MAX_TURNS = 10;

@@ -1,5 +1,5 @@
 import { trace, context, SpanStatusCode } from "@opentelemetry/api";
-import { RankedResult } from "../rerank";
+import { RankedResult } from "./rerank";
 import { runAgentLoop } from "./loop";
 
 export { BUDGET_EXCEEDED_MESSAGE } from "./loop";

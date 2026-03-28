@@ -1,5 +1,5 @@
 import { propagation, context } from "@opentelemetry/api";
-import { QueryResult } from "./rerank";
+import { QueryResult } from "../agent/rerank";
 
 const CL_API_URL = process.env.CL_API_URL ?? "";
 const CL_API_KEY = process.env.CL_API_KEY ?? "";

@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { trace, SpanStatusCode } from "@opentelemetry/api";
-import { QueryResult, RankedResult, rerankWithHaiku, generateSourceMetadata } from "../rerank";
-import { logger } from "../logger";
+import { QueryResult, RankedResult, rerankWithHaiku, generateSourceMetadata } from "../agent/rerank";
+import { logger } from "../lib/logger";
 import type { AgentState, ToolCallbacks } from "./index";
 
 const tracer = trace.getTracer("code-librarian-bff");

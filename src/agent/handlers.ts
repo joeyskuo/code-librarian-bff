@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { AgentState, ToolCallbacks, routeToolCall, deduplicateResults, mergeByFile, buildFinalContext } from "../tools";
-import { rerankWithHaiku, generateSourceMetadata } from "../rerank";
-import { logger } from "../logger";
+import { rerankWithHaiku, generateSourceMetadata } from "./rerank";
+import { logger } from "../lib/logger";
 
 export async function handleEndTurn(
   turnText: string,

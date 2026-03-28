@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { trace, SpanStatusCode } from "@opentelemetry/api";
-import { queryRepositoryCode } from "../code-librarian-client";
-import { logger } from "../logger";
+import { queryRepositoryCode } from "../clients/code-librarian-client";
+import { logger } from "../lib/logger";
 import type { AgentState, ToolCallbacks } from "./index";
 
 const tracer = trace.getTracer("code-librarian-bff");

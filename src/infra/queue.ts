@@ -1,8 +1,8 @@
 import { Queue, Worker } from "bullmq";
 import { createHash } from "crypto";
 import { EventEmitter } from "events";
-import { runAgentStream } from "./agent/agent";
-import { logger } from "./logger";
+import { runAgentStream } from "../agent/agent";
+import { logger } from "../lib/logger";
 
 interface AgentJobData {
   prompt: string;

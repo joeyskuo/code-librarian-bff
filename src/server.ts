@@ -1,11 +1,11 @@
 import "dotenv/config";
-import "./instrumentation";
+import "./lib/instrumentation";
 import cors from "cors";
 import express, { Request, Response } from "express";
 import { EventEmitter } from "events";
-import { agentQueue, jobEmitters, makeJobId } from "./queue";
-import { generateChallenge, storeChallenge, verifyPoW, POW_DIFFICULTY } from "./pow";
-import { logger } from "./logger";
+import { agentQueue, jobEmitters, makeJobId } from "./infra/queue";
+import { generateChallenge, storeChallenge, verifyPoW, POW_DIFFICULTY } from "./auth/pow";
+import { logger } from "./lib/logger";
 
 for (const key of ["ANTHROPIC_API_KEY", "CL_API_URL", "CL_API_KEY"]) {
   if (!process.env[key]) throw new Error(`Missing required env var: ${key}`);

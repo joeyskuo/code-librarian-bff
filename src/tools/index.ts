@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { isEmbedOverBudget } from "../redis";
-import { QueryResult, RankedResult } from "../rerank";
-import { logger } from "../logger";
+import { isEmbedOverBudget } from "../infra/redis";
+import { QueryResult, RankedResult } from "../agent/rerank";
+import { logger } from "../lib/logger";
 import { handlePrepareSearch } from "./prepare-search";
 import { handleRunQueries } from "./run-queries";
 import { handleFinalizeResponse } from "./finalize-response";

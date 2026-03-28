@@ -3,11 +3,11 @@ import { trace, SpanStatusCode } from "@opentelemetry/api";
 import {
   getCachedToolResult, setCachedToolResult,
   getRepoMeta, setRepoMetaField, getPreparedEmbeddings, markRepoPrepared,
-} from "../redis";
+} from "../infra/redis";
 import {
   checkRepositoryStatus, getRepositoryFileTree, getRepositoryCodeSize,
-} from "../code-librarian-client";
-import { logger } from "../logger";
+} from "../clients/code-librarian-client";
+import { logger } from "../lib/logger";
 import type { AgentState, ToolCallbacks } from "./index";
 
 const FILE_COUNT_LIMIT = 80;

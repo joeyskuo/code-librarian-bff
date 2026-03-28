@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { logger } from "./logger";
-import { recordUsage } from "./redis";
+import { logger } from "../lib/logger";
+import { recordUsage } from "../infra/redis";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 

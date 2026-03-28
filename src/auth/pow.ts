@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "crypto";
-import { redis } from "./redis";
+import { redis } from "../infra/redis";
 
 export const POW_DIFFICULTY = 16; // leading zero bits required
 const CHALLENGE_TTL_SECONDS = 300; // 5 minutes

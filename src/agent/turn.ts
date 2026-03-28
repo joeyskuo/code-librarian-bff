@@ -1,8 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { SYSTEM_PROMPT } from "../prompts/system-prompt";
-import { recordUsage } from "../redis";
+import { recordUsage } from "../infra/redis";
 import { staticTools, AgentState, ToolCallbacks } from "../tools";
-import { logger } from "../logger";
+import { logger } from "../lib/logger";
 import { handleEndTurn, handleToolUse } from "./handlers";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });

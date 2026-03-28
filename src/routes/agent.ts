@@ -3,7 +3,6 @@ import { generateChallenge, storeChallenge, verifyPoW, POW_DIFFICULTY } from "..
 
 interface AgentRequest {
     prompt: string;
-    displayPrompt?: string;
     conversationId?: string;
 }
 
@@ -18,6 +17,8 @@ router.post('/stream', async (req: Request, res: Response) => {
         return res.status(401).json({ error: "Invalid or missing proof of work" });
     }
 
-    const { prompt, displayPrompt, conversationId } = req.body as AgentRequest;
+    // chat interface primary input
+    const { prompt, conversationId } = req.body as AgentRequest;
+
     res.end();
 })

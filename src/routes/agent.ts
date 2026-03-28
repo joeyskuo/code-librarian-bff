@@ -26,11 +26,19 @@ router.post('/stream', async (req: Request, res: Response) => {
         return res.status(400).json({ error: "Missing required field: prompt"});
     }
 
+    // continue current conversationId or create new if None
+    // create new jobId from hashed conversationId and prompt
     const resolvedConversationId = conversationId ?? crypto.randomUUID();
     const jobId = makeJobId(resolvedConversationId, prompt);
     const isDuplicate = jobEmitters.has(jobId);
 
     logger.info({ conversationId: resolvedConversationId, jobId, duplicate: isDuplicate }, "Request");
+
+    // set streaming connection by sending headers
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders();
 
     res.end();
 })

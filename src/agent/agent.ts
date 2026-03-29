@@ -2,6 +2,15 @@ import { trace, context, SpanStatusCode } from "@opentelemetry/api";
 import { RankedResult } from "./rerank";
 import { runAgentLoop } from "./loop";
 
+export interface AgentStreamParams {
+  prompt: string;
+  conversationId: string;
+  onDelta: (text: string) => void;
+  onStatus: (text: string) => void;
+  onSources: (originalPrompt: string, query: string, results: RankedResult[]) => void;
+  onSourcesPending: () => void;
+}
+
 export { BUDGET_EXCEEDED_MESSAGE } from "./loop";
 
 const tracer = trace.getTracer("code-librarian-bff");

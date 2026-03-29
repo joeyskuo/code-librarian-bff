@@ -17,7 +17,7 @@ export async function handleEndTurn(
     state.messages.push({ role: "assistant", content: [{ type: "text", text: "Searches complete." }] });
     const query = state.enrichedQuery ?? callbacks.prompt;
     const deduped = deduplicateResults(state.allQueryResults);
-    logger.warn({ conversationId: callbacks.conversationId, total: deduped.length, query }, "finalize_response not called — falling back");
+    logger.warn({ conversationId: callbacks.conversationId, total: deduped.length, query }, "finalize_response not called. falling back");
     callbacks.onStatus("Reranking…");
     const top = await rerankWithHaiku(query, deduped, callbacks.conversationId);
 

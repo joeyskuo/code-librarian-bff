@@ -15,7 +15,8 @@ export async function generateChallenge(): Promise<ChallengeResponse> {
   return { challenge, difficulty: POW_DIFFICULTY };
 }
 
-// Atomically consume the challenge — returns false if expired or already used
+// Atomically consume the challenge
+// returns false if expired or already used
 export async function consumeChallenge(challenge: string): Promise<boolean> {
   const result = await redis.getdel(`pow:${challenge}`);
   return result !== null;
@@ -32,11 +33,11 @@ function countLeadingZeroBits(hash: Buffer): number {
 }
 
 export async function verifyPoW(challenge: string, nonce: string): Promise<boolean> {
-  // Verify hash before consuming — if invalid, challenge stays in Redis so the
+  // Verify hash before consuming. if invalid, challenge stays in Redis so the
   // client can retry with a corrected nonce within the TTL window.
   const hash = createHash("sha256").update(`${challenge}${nonce}`).digest();
   if (countLeadingZeroBits(hash) < POW_DIFFICULTY) return false;
 
-  // Hash is valid — atomically consume to prevent replay attacks.
+  // Hash is valid, atomically consume to prevent replay attacks.
   return await consumeChallenge(challenge);
 }

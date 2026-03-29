@@ -4,12 +4,10 @@ import { redis } from "../infra/redis";
 export const POW_DIFFICULTY = 16; // leading zero bits required
 const CHALLENGE_TTL_SECONDS = 300; // 5 minutes
 
-export function generateChallenge(): string {
-  return randomBytes(16).toString("hex");
-}
-
-export async function storeChallenge(challenge: string): Promise<void> {
+export async function generateChallenge(): Promise<string> {
+  const challenge =  randomBytes(16).toString("hex");
   await redis.set(`pow:${challenge}`, "1", "EX", CHALLENGE_TTL_SECONDS);
+  return challenge;
 }
 
 // Atomically consume the challenge — returns false if expired or already used

@@ -1,11 +1,10 @@
 import express, { Request, Response } from 'express';
-import { generateChallenge, storeChallenge, POW_DIFFICULTY } from "../auth/pow";
+import { generateChallenge, POW_DIFFICULTY } from "../auth/pow";
 
 const router = express.Router();
 
 router.get('/', async (_req: Request, res: Response) => {
-  const challenge = generateChallenge();
-  await storeChallenge(challenge);
+  const challenge = await generateChallenge();
   res.json({ challenge, difficulty: POW_DIFFICULTY });
 });
 

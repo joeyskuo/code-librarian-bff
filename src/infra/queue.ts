@@ -1,13 +1,8 @@
 import { Queue, Worker } from "bullmq";
 import { createHash } from "crypto";
 import { EventEmitter } from "events";
-import { runAgentStream, AgentStreamParams } from "../agent/agent";
+import { runAgentStream, AgentJobData, StreamCallbacks } from "../agent/agent";
 import { logger } from "../lib/logger";
-
-interface AgentJobData {
-  prompt: string;
-  conversationId: string;
-}
 
 const QUEUE_NAME = "agent";
 
@@ -29,11 +24,8 @@ export const worker = new Worker<AgentJobData>(
       logger.info({ jobId: job.id }, "No emitter found. stale job from previous run, skipping");
       return;
     }
-    const { prompt, conversationId } = job.data;
-
-    const agentStreamParams: AgentStreamParams = {
-      prompt,
-      conversationId,
+    const agentJobData = job.data as AgentJobData;
+    const streamCallbacks: StreamCallbacks = {
       onDelta: (text) => emitter.emit("delta", text),
       onStatus: (text) => emitter.emit("status", text),
       onSources: (originalPrompt, query, results) => emitter.emit("sources", originalPrompt, query, results),
@@ -41,7 +33,7 @@ export const worker = new Worker<AgentJobData>(
     }
 
     try {
-      await runAgentStream(agentStreamParams);
+      await runAgentStream(agentJobData, streamCallbacks);
       emitter.emit("done", job.data.conversationId);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

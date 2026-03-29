@@ -1,7 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { SYSTEM_PROMPT } from "../prompts/system-prompt";
 import { recordUsage } from "../infra/redis";
-import { staticTools, AgentState, ToolCallbacks } from "../tools";
+import { staticTools } from "../tools";
+import { AgentJobState, StreamCallbacks } from "./agent";
 import { logger } from "../lib/logger";
 import { handleEndTurn, handleToolUse } from "./handlers";
 
@@ -15,9 +16,8 @@ const GENERATING_STATUSES = [
 ];
 
 export async function runTurn(
-  state: AgentState,
-  callbacks: ToolCallbacks,
-  onDelta: (text: string) => void,
+  state: AgentJobState,
+  callbacks: StreamCallbacks,
   turn: number,
 ): Promise<"continue" | "break"> {
   const stream = anthropic.messages.stream({
@@ -31,7 +31,7 @@ export async function runTurn(
     messages: state.messages,
   });
 
-  const { getTurnText, clearStatusInterval } = attachStreamHandlers(stream, state, callbacks, onDelta);
+  const { getTurnText, clearStatusInterval } = attachStreamHandlers(stream, state, callbacks);
 
   // In the final phase, await Claude and metadata generation in parallel.
   const [response] = await Promise.all([
@@ -43,18 +43,17 @@ export async function runTurn(
   if (state.inFinalPhase && state.metadataPromise) state.metadataPromise = null;
 
   appendAssistantMessage(response, state);
-  await logUsage(response, callbacks.conversationId, turn);
+  await logUsage(response, state.conversationId, turn);
 
-  if (response.stop_reason === "end_turn") return handleEndTurn(getTurnText(), state, callbacks, onDelta);
+  if (response.stop_reason === "end_turn") return handleEndTurn(getTurnText(), state, callbacks);
   if (response.stop_reason === "tool_use") { await handleToolUse(response, state, callbacks); return "continue"; }
   return "break";
 }
 
 function attachStreamHandlers(
   stream: ReturnType<typeof anthropic.messages.stream>,
-  state: AgentState,
-  callbacks: ToolCallbacks,
-  onDelta: (text: string) => void,
+  state: AgentJobState,
+  callbacks: StreamCallbacks,
 ): { getTurnText: () => string; clearStatusInterval: () => void } {
   let turnText = "";
   let firstToken = true;
@@ -64,14 +63,14 @@ function attachStreamHandlers(
     if (state.inFinalPhase && firstToken) {
       firstToken = false;
       if (statusInterval) { clearInterval(statusInterval); statusInterval = null; }
-      logger.info({ conversationId: callbacks.conversationId }, "Claude TTFT");
+      logger.info({ conversationId: state.conversationId }, "Claude TTFT");
     }
     turnText += text;
-    if (state.inFinalPhase) onDelta(text);
+    if (state.inFinalPhase) callbacks.onDelta(text);
   });
 
   if (state.inFinalPhase) {
-    logger.info({ conversationId: callbacks.conversationId }, "Claude final response start");
+    logger.info({ conversationId: state.conversationId }, "Claude final response start");
     let statusIndex = 0;
     callbacks.onStatus(GENERATING_STATUSES[statusIndex]);
     statusInterval = setInterval(() => {
@@ -90,7 +89,7 @@ function attachStreamHandlers(
   };
 }
 
-function appendAssistantMessage(response: Anthropic.Message, state: AgentState): void {
+function appendAssistantMessage(response: Anthropic.Message, state: AgentJobState): void {
   // After the final response, set a cache breakpoint so follow-up turns read
   // the full conversation (including Claude's answer) from cache.
   if (state.inFinalPhase) {

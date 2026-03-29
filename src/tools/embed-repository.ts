@@ -1,18 +1,19 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { embedRepository } from "../clients/code-librarian-client";
 import { logger } from "../lib/logger";
-import type { ToolCallbacks } from "./index";
+import type { StreamCallbacks } from "../agent/agent";
 import { withSpan } from "../lib/tracing";
 
 
 export async function handleEmbedRepository(
   toolUse: Anthropic.ToolUseBlock,
-  callbacks: ToolCallbacks,
+  callbacks: StreamCallbacks,
+  conversationId: string,
 ): Promise<Anthropic.ToolResultBlockParam> {
 
   return withSpan("embed_repository", {}, async (span) => {
     callbacks.onStatus("Indexing repository…");
-    logger.info({ conversationId: callbacks.conversationId, tool: toolUse.name }, "Tool call");
+    logger.info({ conversationId, tool: toolUse.name }, "Tool call");
     const { repo_url } = toolUse.input as { repo_url: string };
     span.setAttribute("input.value", JSON.stringify({ repo_url }));
     const embedResult = await embedRepository(repo_url, (path, index, total) => {

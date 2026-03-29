@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { QueryResult, RankedResult, rerankWithHaiku, generateSourceMetadata } from "../agent/rerank";
 import { logger } from "../lib/logger";
-import type { AgentState, ToolCallbacks } from "./index";
+import type { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { withSpan } from "../lib/tracing";
 
 export function deduplicateResults(results: QueryResult[]): QueryResult[] {
@@ -37,12 +37,12 @@ export function buildFinalContext(results: QueryResult[]): Array<{ type: "text";
 
 export async function handleFinalizeResponse(
   toolUse: Anthropic.ToolUseBlock,
-  state: AgentState,
-  callbacks: ToolCallbacks,
+  state: AgentJobState,
+  callbacks: StreamCallbacks,
 ): Promise<Anthropic.ToolResultBlockParam> {
   return withSpan("finalize_response", {}, async (span) => {
     state.hasReranked = true;
-    const query = state.enrichedQuery ?? callbacks.prompt;
+    const query = state.enrichedQuery ?? state.prompt;
     const deduped = deduplicateResults(state.mergedResults);
 
     // Strip query result content from message history; no longer needed
@@ -55,16 +55,16 @@ export async function handleFinalizeResponse(
         }
       }
     }
-    logger.info({ conversationId: callbacks.conversationId, total: state.mergedResults.length, deduped: deduped.length, query }, "Reranking with Haiku");
+    logger.info({ conversationId: state.conversationId, total: state.mergedResults.length, deduped: deduped.length, query }, "Reranking with Haiku");
 
     callbacks.onStatus("Reranking…");
-    const top = await rerankWithHaiku(query, deduped, callbacks.conversationId);
+    const top = await rerankWithHaiku(query, deduped, state.conversationId);
 
     // Fire Sonnet metadata concurrently with Claude's final response
     callbacks.onSourcesPending();
-    state.metadataPromise = generateSourceMetadata(query, top, callbacks.conversationId)
-      .then(metadata => { callbacks.onSources(callbacks.prompt, query, mergeByFile(metadata)); })
-      .catch(err => { logger.warn({ conversationId: callbacks.conversationId, err: String(err) }, "Metadata generation failed"); });
+    state.metadataPromise = generateSourceMetadata(query, top, state.conversationId)
+      .then(metadata => { callbacks.onSources(state.prompt, query, mergeByFile(metadata)); })
+      .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Metadata generation failed"); });
 
     state.inFinalPhase = true;
     callbacks.onStatus("Generating response…");

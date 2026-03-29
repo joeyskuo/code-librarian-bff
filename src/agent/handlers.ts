@@ -1,13 +1,13 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { AgentState, ToolCallbacks, routeToolCall, deduplicateResults, mergeByFile, buildFinalContext } from "../tools";
+import { routeToolCall, deduplicateResults, mergeByFile, buildFinalContext } from "../tools";
+import { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { rerankWithHaiku, generateSourceMetadata } from "./rerank";
 import { logger } from "../lib/logger";
 
 export async function handleEndTurn(
   turnText: string,
-  state: AgentState,
-  callbacks: ToolCallbacks,
-  onDelta: (text: string) => void,
+  state: AgentJobState,
+  callbacks: StreamCallbacks,
 ): Promise<"continue" | "break"> {
   // Fallback: Claude ended without calling finalize_response but had query results.
   // Rerank and inject, then loop for one final response turn.
@@ -15,16 +15,16 @@ export async function handleEndTurn(
     state.hasReranked = true;
     state.messages.pop();
     state.messages.push({ role: "assistant", content: [{ type: "text", text: "Searches complete." }] });
-    const query = state.enrichedQuery ?? callbacks.prompt;
+    const query = state.enrichedQuery ?? state.prompt;
     const deduped = deduplicateResults(state.mergedResults);
-    logger.warn({ conversationId: callbacks.conversationId, total: deduped.length, query }, "finalize_response not called. falling back");
+    logger.warn({ conversationId: state.conversationId, total: deduped.length, query }, "finalize_response not called. falling back");
     callbacks.onStatus("Reranking…");
-    const top = await rerankWithHaiku(query, deduped, callbacks.conversationId);
+    const top = await rerankWithHaiku(query, deduped, state.conversationId);
 
     callbacks.onSourcesPending();
-    state.metadataPromise = generateSourceMetadata(query, top, callbacks.conversationId)
-      .then(metadata => { callbacks.onSources(callbacks.prompt, query, mergeByFile(metadata)); })
-      .catch(err => { logger.warn({ conversationId: callbacks.conversationId, err: String(err) }, "Fallback metadata failed"); });
+    state.metadataPromise = generateSourceMetadata(query, top, state.conversationId)
+      .then(metadata => { callbacks.onSources(state.prompt, query, mergeByFile(metadata)); })
+      .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Fallback metadata failed"); });
 
     state.messages.push({ role: "user", content: [
       ...buildFinalContext(top),
@@ -35,14 +35,14 @@ export async function handleEndTurn(
     return "continue";
   }
 
-  if (!state.inFinalPhase && turnText) onDelta(turnText);
+  if (!state.inFinalPhase && turnText) callbacks.onDelta(turnText);
   return "break";
 }
 
 export async function handleToolUse(
   response: Anthropic.Message,
-  state: AgentState,
-  callbacks: ToolCallbacks,
+  state: AgentJobState,
+  callbacks: StreamCallbacks,
 ): Promise<void> {
   const toolUseBlocks = response.content.filter(
     (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
@@ -54,7 +54,7 @@ export async function handleToolUse(
   // In the final phase, append the enriched query + instruction as a text block
   // alongside the tool results so data and instructions stay separate.
   const finalContent: Anthropic.MessageParam["content"] = state.inFinalPhase
-    ? [...toolResults, { type: "text", text: `Query: "${state.enrichedQuery ?? callbacks.prompt}"\n\nAnswer the user's question based on the code above.` }]
+    ? [...toolResults, { type: "text", text: `Query: "${state.enrichedQuery ?? state.prompt}"\n\nAnswer the user's question based on the code above.` }]
     : toolResults;
   state.messages.push({ role: "user", content: finalContent });
 }

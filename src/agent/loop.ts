@@ -1,6 +1,5 @@
 import { getMessages, setMessages, isOverBudget, isConversationOverBudget } from "../infra/redis";
-import { AgentState, ToolCallbacks } from "../tools";
-import { RankedResult } from "./rerank";
+import { AgentJobState, AgentJobData, StreamCallbacks } from "../agent/agent";
 import { logger } from "../lib/logger";
 import { runTurn } from "./turn";
 
@@ -10,13 +9,13 @@ export const BUDGET_EXCEEDED_MESSAGE =
   "I'm sorry, the weekly usage limit has been reached. Please try again on Monday.";
 
 export async function runAgentLoop(
-  prompt: string,
-  conversationId: string,
-  onDelta: (text: string) => void,
-  onStatus: (text: string) => void,
-  onSources: (originalPrompt: string, query: string, results: RankedResult[]) => void,
-  onSourcesPending: () => void,
+  agentJobData: AgentJobData,
+  streamCallbacks: StreamCallbacks
 ): Promise<void> {
+
+  const { conversationId, prompt } = agentJobData;
+  const { onDelta, onStatus, onSources, onSourcesPending } = streamCallbacks;
+
   if (await isOverBudget()) {
     logger.warn({ conversationId }, "Claude budget exceeded");
     onDelta(BUDGET_EXCEEDED_MESSAGE);
@@ -31,7 +30,7 @@ export async function runAgentLoop(
   const messages = await getMessages(conversationId);
   messages.push({ role: "user", content: prompt });
 
-  const state: AgentState = {
+  const agentJobState: AgentJobState = {
     enrichedQuery: undefined,
     mergedResults: [],
     queryToolUseIds: new Set(),
@@ -39,21 +38,14 @@ export async function runAgentLoop(
     hasReranked: false,
     metadataPromise: null,
     messages,
-  };
-
-  const callbacks: ToolCallbacks = {
-    conversationId,
-    prompt,
-    onStatus,
-    onSources,
-    onSourcesPending,
+    ...agentJobData
   };
 
   for (let turn = 1; turn <= MAX_TURNS; turn++) {
-    const result = await runTurn(state, callbacks, onDelta, turn);
+    const result = await runTurn(agentJobState, streamCallbacks, turn);
     if (result === "break") break;
   }
 
-  if (state.metadataPromise) await state.metadataPromise;
+  if (agentJobState.metadataPromise) await agentJobState.metadataPromise;
   await setMessages(conversationId, messages);
 }

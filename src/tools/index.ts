@@ -17,14 +17,14 @@ export async function routeToolCall(
 ): Promise<Anthropic.ToolResultBlockParam> {
   if (toolUse.name === "embed_repository") {
     if (await isEmbedOverBudget()) {
-      logger.warn({ conversationId: callbacks.conversationId }, "Embed budget exceeded");
+      logger.warn({ conversationId: state.conversationId }, "Embed budget exceeded");
       return {
         type: "tool_result" as const,
         tool_use_id: toolUse.id,
         content: JSON.stringify({ error: "Weekly embedding budget exceeded. Please try again on Monday." }),
       };
     }
-    return handleEmbedRepository(toolUse, callbacks);
+    return handleEmbedRepository(toolUse, callbacks, state.conversationId);
   }
 
   if (toolUse.name === "prepare_search") {
@@ -39,6 +39,6 @@ export async function routeToolCall(
     return handleRunQueries(toolUse, state, callbacks);
   }
 
-  logger.warn({ conversationId: callbacks.conversationId, tool: toolUse.name }, "Unknown tool");
+  logger.warn({ conversationId: state.conversationId, tool: toolUse.name }, "Unknown tool");
   return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: `Unknown tool: ${toolUse.name}` }) };
 }

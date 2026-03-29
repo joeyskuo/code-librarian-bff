@@ -1,13 +1,13 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { queryRepositoryCode } from "../clients/code-librarian-client";
 import { logger } from "../lib/logger";
-import type { AgentState, ToolCallbacks } from "./index";
+import type { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { withSpan } from "../lib/tracing";
 
 export async function handleRunQueries(
   toolUse: Anthropic.ToolUseBlock,
-  state: AgentState,
-  callbacks: ToolCallbacks,
+  state: AgentJobState,
+  callbacks: StreamCallbacks,
 ): Promise<Anthropic.ToolResultBlockParam> {
 
   return withSpan("run_queries", {}, async (span) => {
@@ -18,7 +18,7 @@ export async function handleRunQueries(
     span.setAttributes({ "input.value": JSON.stringify({ queries: subQueries, repo_url }) });
 
     callbacks.onStatus(`Searching…`);
-    logger.info({ conversationId: callbacks.conversationId, queries: subQueries }, "run_queries");
+    logger.info({ conversationId: state.conversationId, queries: subQueries }, "run_queries");
 
     const results = await Promise.all(subQueries.map(q => queryRepositoryCode(q, repo_url)));
     const combined = results.flat();

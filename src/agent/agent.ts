@@ -11,8 +11,6 @@ export interface AgentStreamParams {
   onSourcesPending: () => void;
 }
 
-export { BUDGET_EXCEEDED_MESSAGE } from "./loop";
-
 export async function runAgentStream(agentStreamParams: AgentStreamParams): Promise<void> {
 
   const { prompt, conversationId, onDelta, onStatus, onSources, onSourcesPending } = agentStreamParams;

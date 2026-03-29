@@ -1,4 +1,4 @@
-import { trace, context, SpanStatusCode } from "@opentelemetry/api";
+import { trace, context, SpanStatusCode, Span } from "@opentelemetry/api";
 
 
 const tracer = trace.getTracer("code-librarian-bff");
@@ -6,7 +6,7 @@ const tracer = trace.getTracer("code-librarian-bff");
 export async function withSpan<T>(
   name: string,
   attributes: Record<string, string>,
-  fn: () => Promise<T>,
+  fn: (span: Span) => Promise<T>,
 ): Promise<T> {
 
   const span = tracer.startSpan(name, { attributes });
@@ -15,7 +15,7 @@ export async function withSpan<T>(
   return context.with(ctx, async () => {
   
     try {
-      return await fn();
+      return await fn(span);
     } catch (err) {
       span.recordException(err as Error);
       span.setStatus({ code: SpanStatusCode.ERROR, message: String(err) });

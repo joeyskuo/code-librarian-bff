@@ -1,11 +1,11 @@
 import "dotenv/config";
 import "./lib/instrumentation";
 import cors from "cors";
-import express, { Request, Response } from "express";
+import express from "express";
 import { agentQueue } from "./infra/queue";
-import { generateChallenge, storeChallenge, POW_DIFFICULTY } from "./auth/pow";
 import { logger } from "./lib/logger";
 import agentRoutes from "./routes/agent";
+import challengeRoutes from "./routes/challenge";
 
 for (const key of ["ANTHROPIC_API_KEY", "CL_API_URL", "CL_API_KEY"]) {
   if (!process.env[key]) throw new Error(`Missing required env var: ${key}`);
@@ -18,12 +18,7 @@ app.use(express.json());
 
 const PORT = process.env.PORT ?? 3000;
 
-app.get("/challenge", async (_req: Request, res: Response) => {
-  const challenge = generateChallenge();
-  await storeChallenge(challenge);
-  res.json({ challenge, difficulty: POW_DIFFICULTY });
-});
-
+app.use("/challenge", challengeRoutes);
 app.use("/agent", agentRoutes);
 
 // Drain jobs left in Redis from previous runs — they have no in-memory emitter

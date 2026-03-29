@@ -2,9 +2,8 @@ import "dotenv/config";
 import "./lib/instrumentation";
 import cors from "cors";
 import express, { Request, Response } from "express";
-import { EventEmitter } from "events";
-import { agentQueue, jobEmitters, makeJobId } from "./infra/queue";
-import { generateChallenge, storeChallenge, verifyPoW, POW_DIFFICULTY } from "./auth/pow";
+import { agentQueue } from "./infra/queue";
+import { generateChallenge, storeChallenge, POW_DIFFICULTY } from "./auth/pow";
 import { logger } from "./lib/logger";
 import agentRoutes from "./routes/agent";
 

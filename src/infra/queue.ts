@@ -9,9 +9,11 @@ interface AgentJobData {
   conversationId: string;
 }
 
+const QUEUE_NAME = "agent";
+
 const connection = { url: process.env.REDIS_URL ?? "redis://localhost:6379" };
 
-export const agentQueue = new Queue<AgentJobData>("agent", { connection });
+export const agentQueue = new Queue<AgentJobData>(QUEUE_NAME, { connection });
 
 export const jobEmitters = new Map<string, EventEmitter>();
 

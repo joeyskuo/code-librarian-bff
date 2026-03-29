@@ -22,7 +22,7 @@ export function createJobId(conversationId: string, prompt: string): string {
 }
 
 export const worker = new Worker<AgentJobData>(
-  "agent",
+  "run",
   async (job) => {
     const emitter = jobEmitters.get(job.id!);
     if (!emitter) {

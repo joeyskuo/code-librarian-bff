@@ -43,7 +43,7 @@ router.post('/stream', async (req: Request, res: Response) => {
   if (!isDuplicate) {
     emitter = new EventEmitter();
     jobEmitters.set(jobId, emitter);
-    await agentQueue.add("agent", { prompt, conversationId: resolvedConversationId }, { jobId });
+    await agentQueue.add("run", { prompt, conversationId: resolvedConversationId }, { jobId });
   } else {
     emitter = jobEmitters.get(jobId)!;
   }

@@ -10,8 +10,9 @@ export async function withSpan<T>(
 ): Promise<T> {
 
   const span = tracer.startSpan(name, { attributes });
+  const ctx = trace.setSpan(context.active(), span);
 
-  return context.with(trace.setSpan(context.active(), span), async () => {
+  return context.with(ctx, async () => {
   
     try {
       return await fn();

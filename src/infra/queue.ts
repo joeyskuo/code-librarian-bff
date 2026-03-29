@@ -26,7 +26,7 @@ export const worker = new Worker<AgentJobData>(
   async (job) => {
     const emitter = jobEmitters.get(job.id!);
     if (!emitter) {
-      logger.info({ jobId: job.id }, "No emitter found — stale job from previous run, skipping");
+      logger.info({ jobId: job.id }, "No emitter found. stale job from previous run, skipping");
       return;
     }
     const { prompt, conversationId } = job.data;

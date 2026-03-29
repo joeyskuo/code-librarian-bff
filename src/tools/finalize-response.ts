@@ -33,8 +33,6 @@ export function mergeByFile(results: RankedResult[]): RankedResult[] {
 
 // Code sections passed to Claude as the finalize_response tool result.
 // Includes full code content since query result messages are stripped before the final turn.
-// The enriched query and answer instruction are injected as a separate text block alongside
-// the tool result in the final user message — keeping data and instructions separate.
 export function buildFinalContext(results: QueryResult[]): Array<{ type: "text"; text: string }> {
   return results.map(r => ({ type: "text" as const, text: `### ${r.filename}\n${r.content}` }));
 }
@@ -50,8 +48,7 @@ export async function handleFinalizeResponse(
       const query = state.enrichedQuery ?? callbacks.prompt;
       const deduped = deduplicateResults(state.allQueryResults);
 
-      // Strip query result content from message history — already accumulated
-      // into allQueryResults, no longer needed in context for Claude's final turn.
+      // Strip query result content from message history; no longer needed
       for (const msg of state.messages) {
         if (msg.role === "user" && Array.isArray(msg.content)) {
           for (const block of msg.content as Anthropic.ToolResultBlockParam[]) {

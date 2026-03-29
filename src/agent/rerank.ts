@@ -32,7 +32,6 @@ export interface RankedResult {
 
 // ── Step 1: Haiku rerank ──────────────────────────────────────────────────────
 // Selects the top N most relevant entries from the full deduped result set.
-// Returns only indices — small output, fast and cheap on Haiku.
 
 const selectTool: Anthropic.Tool = {
   name: "select_results",

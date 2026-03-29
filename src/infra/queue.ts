@@ -6,7 +6,6 @@ import { logger } from "../lib/logger";
 
 interface AgentJobData {
   prompt: string;
-  displayPrompt?: string;
   conversationId: string;
 }
 
@@ -35,8 +34,8 @@ export const worker = new Worker<AgentJobData>(
         job.data.conversationId,
         (text) => emitter.emit("delta", text),
         (text) => emitter.emit("status", text),
-        (originalPrompt, query, results) => emitter.emit("sources", job.data.displayPrompt ?? originalPrompt, query, results),
-        () => emitter.emit("sources_pending", job.data.displayPrompt ?? job.data.prompt),
+        (originalPrompt, query, results) => emitter.emit("sources", originalPrompt, query, results),
+        () => emitter.emit("sources_pending", job.data.prompt),
       );
       emitter.emit("done", job.data.conversationId);
     } catch (err) {

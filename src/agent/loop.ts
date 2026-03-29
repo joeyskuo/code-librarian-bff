@@ -24,7 +24,7 @@ export async function runAgentLoop(
   }
   if (await isConversationOverBudget(conversationId)) {
     logger.warn({ conversationId }, "Conversation budget exceeded");
-    onDelta("I'm sorry, this conversation has reached its usage limit. Please start a new conversation.");
+    onDelta("I'm sorry, this conversation has reached its token limit. Please start a new conversation.");
     return;
   }
 

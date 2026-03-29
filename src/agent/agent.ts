@@ -1,4 +1,4 @@
-import { withSpan } from '../lib/tracing';
+import { withSpan } from "../lib/tracing";
 import { RankedResult } from "./rerank";
 import { runAgentLoop } from "./loop";
 

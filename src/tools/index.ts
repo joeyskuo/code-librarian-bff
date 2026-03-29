@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { isEmbedOverBudget } from "../infra/redis";
-import { QueryResult, RankedResult } from "../agent/rerank";
+import { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { logger } from "../lib/logger";
 import { handlePrepareSearch } from "./prepare-search";
 import { handleRunQueries } from "./run-queries";
@@ -10,28 +10,10 @@ import { handleEmbedRepository } from "./embed-repository";
 export { staticTools } from "./definitions";
 export { deduplicateResults, mergeByFile, buildFinalContext } from "./finalize-response";
 
-export type AgentState = {
-  enrichedQuery: string | undefined;
-  mergedResults: QueryResult[];
-  queryToolUseIds: Set<string>;
-  inFinalPhase: boolean;
-  hasReranked: boolean;
-  metadataPromise: Promise<void> | null;
-  messages: Anthropic.MessageParam[];
-};
-
-export type ToolCallbacks = {
-  conversationId: string;
-  prompt: string;
-  onStatus: (text: string) => void;
-  onSources: (originalPrompt: string, query: string, results: RankedResult[]) => void;
-  onSourcesPending: () => void;
-};
-
 export async function routeToolCall(
   toolUse: Anthropic.ToolUseBlock,
-  state: AgentState,
-  callbacks: ToolCallbacks,
+  state: AgentJobState,
+  callbacks: StreamCallbacks,
 ): Promise<Anthropic.ToolResultBlockParam> {
   if (toolUse.name === "embed_repository") {
     if (await isEmbedOverBudget()) {

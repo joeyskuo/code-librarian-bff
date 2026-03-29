@@ -11,16 +11,23 @@ export async function handleRunQueries(
 ): Promise<Anthropic.ToolResultBlockParam> {
 
   return withSpan("run_queries", {}, async (span) => {
+
     const { queries, repo_url } = toolUse.input as { queries: string[]; repo_url: string };
-    const limited = queries.slice(0, 3);
-    span.setAttributes({ "input.value": JSON.stringify({ queries: limited, repo_url }) });
+    const subQueries = queries.slice(0, 3);
+
+    span.setAttributes({ "input.value": JSON.stringify({ queries: subQueries, repo_url }) });
+
     callbacks.onStatus(`Searching…`);
-    logger.info({ conversationId: callbacks.conversationId, queries: limited }, "run_queries");
-    const results = await Promise.all(limited.map(q => queryRepositoryCode(q, repo_url)));
+    logger.info({ conversationId: callbacks.conversationId, queries: subQueries }, "run_queries");
+
+    const results = await Promise.all(subQueries.map(q => queryRepositoryCode(q, repo_url)));
     const combined = results.flat();
-    state.queryToolUseIds.add(toolUse.id);
+
+    state.queryToolUseIds.add(toolUse.id);  // track for deletion later to reduce token writes
     state.mergedResults.push(...combined);
+
     span.setAttribute("output.value", JSON.stringify({ results_count: combined.length }));
+
     return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(combined) };
   });
 }

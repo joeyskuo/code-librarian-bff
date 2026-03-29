@@ -1,13 +1,18 @@
 import { createHash, randomBytes } from "crypto";
 import { redis } from "../infra/redis";
 
+interface ChallengeResponse {
+  challenge: string;
+  difficulty: number;
+}
+
 export const POW_DIFFICULTY = 16; // leading zero bits required
 const CHALLENGE_TTL_SECONDS = 300; // 5 minutes
 
-export async function generateChallenge(): Promise<string> {
+export async function generateChallenge(): Promise<ChallengeResponse> {
   const challenge =  randomBytes(16).toString("hex");
   await redis.set(`pow:${challenge}`, "1", "EX", CHALLENGE_TTL_SECONDS);
-  return challenge;
+  return { challenge, difficulty: POW_DIFFICULTY };
 }
 
 // Atomically consume the challenge — returns false if expired or already used

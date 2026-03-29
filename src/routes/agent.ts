@@ -1,7 +1,9 @@
 import express, { Request, Response } from 'express';
 import { logger } from "../lib/logger";
+import { EventEmitter } from "events";
 import { agentQueue, jobEmitters, makeJobId } from "../infra/queue";
 import { generateChallenge, storeChallenge, verifyPoW, POW_DIFFICULTY } from "../auth/pow";
+import { openSseStream, subscribeToEmitter } from "../agent/stream";
 
 interface AgentRequest {
     prompt: string;
@@ -34,11 +36,19 @@ router.post('/stream', async (req: Request, res: Response) => {
 
     logger.info({ conversationId: resolvedConversationId, jobId, duplicate: isDuplicate }, "Request");
 
-    // set streaming connection by sending headers
-    res.setHeader("Content-Type", "text/event-stream");
-    res.setHeader("Cache-Control", "no-cache");
-    res.setHeader("Connection", "keep-alive");
-    res.flushHeaders();
+    openSseStream(res);
+
+    let emitter: EventEmitter;
+
+    if (!isDuplicate) {
+        emitter = new EventEmitter();
+        jobEmitters.set(jobId, emitter);
+        await agentQueue.add("agent", { prompt, conversationId: resolvedConversationId }, { jobId });
+    } else {
+        emitter = jobEmitters.get(jobId)!;
+    }
+
+    subscribeToEmitter(req, res, emitter);
 
     res.end();
 })

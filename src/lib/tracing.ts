@@ -8,8 +8,11 @@ export async function withSpan<T>(
   attributes: Record<string, string>,
   fn: () => Promise<T>,
 ): Promise<T> {
+
   const span = tracer.startSpan(name, { attributes });
+
   return context.with(trace.setSpan(context.active(), span), async () => {
+  
     try {
       return await fn();
     } catch (err) {
@@ -19,5 +22,6 @@ export async function withSpan<T>(
     } finally {
       span.end();
     }
+
   });
 }

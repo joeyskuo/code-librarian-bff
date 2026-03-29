@@ -1,7 +1,7 @@
 import express, { Request, Response } from 'express';
 import { logger } from "../lib/logger";
 import { EventEmitter } from "events";
-import { agentQueue, jobEmitters, makeJobId } from "../infra/queue";
+import { agentQueue, jobEmitters, createJobId } from "../infra/queue";
 import { verifyPoW } from "../auth/pow";
 import { openSseStream, subscribeToEmitter } from "../agent/stream";
 
@@ -31,7 +31,7 @@ router.post('/stream', async (req: Request, res: Response) => {
   // continue current conversationId or create new if None
   // create new jobId from hashed conversationId and prompt
   const resolvedConversationId = conversationId ?? crypto.randomUUID();
-  const jobId = makeJobId(resolvedConversationId, prompt);
+  const jobId = createJobId(resolvedConversationId, prompt);
   const isDuplicate = jobEmitters.has(jobId);
 
   logger.info({ conversationId: resolvedConversationId, jobId, duplicate: isDuplicate }, "Request");

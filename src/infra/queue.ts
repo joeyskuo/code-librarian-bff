@@ -16,7 +16,7 @@ export const agentQueue = new Queue<AgentJobData>("agent", { connection });
 
 export const jobEmitters = new Map<string, EventEmitter>();
 
-export function makeJobId(conversationId: string, prompt: string): string {
+export function createJobId(conversationId: string, prompt: string): string {
   return createHash("sha256").update(`${conversationId}:${prompt}`).digest("hex").slice(0, 16);
 }
 

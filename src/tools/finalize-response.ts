@@ -43,7 +43,7 @@ export async function handleFinalizeResponse(
   return withSpan("finalize_response", {}, async (span) => {
     state.hasReranked = true;
     const query = state.enrichedQuery ?? callbacks.prompt;
-    const deduped = deduplicateResults(state.allQueryResults);
+    const deduped = deduplicateResults(state.mergedResults);
 
     // Strip query result content from message history; no longer needed
     for (const msg of state.messages) {
@@ -55,7 +55,7 @@ export async function handleFinalizeResponse(
         }
       }
     }
-    logger.info({ conversationId: callbacks.conversationId, total: state.allQueryResults.length, deduped: deduped.length, query }, "Reranking with Haiku");
+    logger.info({ conversationId: callbacks.conversationId, total: state.mergedResults.length, deduped: deduped.length, query }, "Reranking with Haiku");
 
     callbacks.onStatus("Reranking…");
     const top = await rerankWithHaiku(query, deduped, callbacks.conversationId);

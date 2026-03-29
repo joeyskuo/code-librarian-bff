@@ -33,7 +33,7 @@ export async function runAgentLoop(
 
   const state: AgentState = {
     enrichedQuery: undefined,
-    allQueryResults: [],
+    mergedResults: [],
     queryToolUseIds: new Set(),
     inFinalPhase: false,
     hasReranked: false,

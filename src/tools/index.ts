@@ -12,7 +12,7 @@ export { deduplicateResults, mergeByFile, buildFinalContext } from "./finalize-r
 
 export type AgentState = {
   enrichedQuery: string | undefined;
-  allQueryResults: QueryResult[];
+  mergedResults: QueryResult[];
   queryToolUseIds: Set<string>;
   inFinalPhase: boolean;
   hasReranked: boolean;

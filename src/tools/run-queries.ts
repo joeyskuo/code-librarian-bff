@@ -19,7 +19,7 @@ export async function handleRunQueries(
     const results = await Promise.all(limited.map(q => queryRepositoryCode(q, repo_url)));
     const combined = results.flat();
     state.queryToolUseIds.add(toolUse.id);
-    state.allQueryResults.push(...combined);
+    state.mergedResults.push(...combined);
     span.setAttribute("output.value", JSON.stringify({ results_count: combined.length }));
     return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(combined) };
   });

@@ -40,45 +40,49 @@ export const prepareSearchTool: Anthropic.Tool = {
   },
 };
 
+export const runQueriesTool: Anthropic.Tool = {
+  name: "run_queries",
+  description:
+    "Run up to 3 targeted semantic searches against the repository in parallel.\n\n" +
+    "Use the file tree from prepare_search to write queries that reference specific files, " +
+    "directories, or modules. Issue all queries in a single call; each should cover a " +
+    "distinct aspect of the question.\n\n" +
+    "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
+    "Returns combined matches with: filename, file_path, file_url, content, similarity (0-1), start_line, end_line.",
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      queries: {
+        type: "array",
+        description: "Up to 3 targeted queries, each focused on a distinct aspect of the question.",
+        items: { type: "string" },
+      },
+      repo_url: { type: "string" },
+    },
+    required: ["queries", "repo_url"],
+  },
+};
+
+export const embedRepositoryTool: Anthropic.Tool = {
+  name: "embed_repository",
+  description:
+    "Embed a GitHub repository so it can be queried.\n\n" +
+    "Initiates the embedding process for all code files in the repository. " +
+    "Run this if prepare_search returns distinct_embedded_file_count: 0.\n\n" +
+    "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
+    "Returns: repo (str), status (str), files (int).",
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      repo_url: { type: "string" },
+    },
+    required: ["repo_url"],
+  },
+};
+
 export const staticTools: Anthropic.Tool[] = [
-  {
-    name: "run_queries",
-    description:
-      "Run up to 3 targeted semantic searches against the repository in parallel.\n\n" +
-      "Use the file tree from prepare_search to write queries that reference specific files, " +
-      "directories, or modules. Issue all queries in a single call; each should cover a " +
-      "distinct aspect of the question.\n\n" +
-      "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
-      "Returns combined matches with: filename, file_path, file_url, content, similarity (0-1), start_line, end_line.",
-    input_schema: {
-      type: "object" as const,
-      properties: {
-        queries: {
-          type: "array",
-          description: "Up to 3 targeted queries, each focused on a distinct aspect of the question.",
-          items: { type: "string" },
-        },
-        repo_url: { type: "string" },
-      },
-      required: ["queries", "repo_url"],
-    },
-  },
-  {
-    name: "embed_repository",
-    description:
-      "Embed a GitHub repository so it can be queried.\n\n" +
-      "Initiates the embedding process for all code files in the repository. " +
-      "Run this if prepare_search returns distinct_embedded_file_count: 0.\n\n" +
-      "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
-      "Returns: repo (str), status (str), files (int).",
-    input_schema: {
-      type: "object" as const,
-      properties: {
-        repo_url: { type: "string" },
-      },
-      required: ["repo_url"],
-    },
-  },
+  runQueriesTool,
+  embedRepositoryTool,
   prepareSearchTool,
   finalizeResponseTool,
 ];

@@ -11,8 +11,7 @@ export interface AgentJobData {
 export interface StreamCallbacks {
   onDelta: (text: string) => void;
   onProgress: (text: string) => void;
-  onAnnotations: (originalPrompt: string, query: string, results: RankedResult[]) => void;
-  onAnnotationsPending: () => void;
+  onAnnotations: (originalPrompt: string, query: string, results: RankedResult[] | null) => void;
 }
 
 export interface AgentJobState extends AgentJobData {

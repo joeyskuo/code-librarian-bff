@@ -22,7 +22,7 @@ export async function handleEndTurn(
     callbacks.onProgress("Reranking…");
     const top = await rerankWithHaiku(query, deduped, state.conversationId);
 
-    callbacks.onAnnotationsPending();
+    callbacks.onAnnotations(state.prompt, query, null);
     state.metadataPromise = generateAnnotations(query, top, state.conversationId)
       .then(metadata => { callbacks.onAnnotations(state.prompt, query, mergeByFile(metadata)); })
       .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Fallback metadata failed"); });

@@ -61,7 +61,7 @@ export async function handleFinalizeResponse(
     const top = await rerankWithHaiku(query, deduped, state.conversationId);
 
     // Fire Sonnet metadata concurrently with Claude's final response
-    callbacks.onAnnotationsPending();
+    callbacks.onAnnotations(state.prompt, query, null);
     state.metadataPromise = generateAnnotations(query, top, state.conversationId)
       .then(metadata => { callbacks.onAnnotations(state.prompt, query, mergeByFile(metadata)); })
       .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Metadata generation failed"); });

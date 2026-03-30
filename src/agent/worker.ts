@@ -24,7 +24,6 @@ export const worker = new Worker<AgentJobData>(
       onDelta: (text) => emitter.emit("delta", text),
       onProgress: (text) => emitter.emit("status", text),
       onAnnotations: (originalPrompt, query, results) => emitter.emit("sources", originalPrompt, query, results),
-      onAnnotationsPending: () => emitter.emit("sources_pending", job.data.prompt),
     };
 
     try {

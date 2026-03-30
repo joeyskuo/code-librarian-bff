@@ -16,10 +16,14 @@ export async function handlePrepareSearch(
   state: AgentJobState,
   callbacks: StreamCallbacks,
 ): Promise<Anthropic.ToolResultBlockParam> {
+
   return withSpan("prepare_search", {}, async (span) => {
+
     const { enriched_query, repo_url } = toolUse.input as { enriched_query: string; repo_url: string };
+
     state.enrichedQuery = enriched_query;
     span.setAttributes({ "input.value": JSON.stringify({ enriched_query, repo_url }) });
+
     callbacks.onProgress("Preparing query…");
     logger.info({ conversationId: state.conversationId, enriched_query }, "prepare_search");
 
@@ -43,8 +47,8 @@ export async function handlePrepareSearch(
     const controller = new AbortController();
     const { signal } = controller;
 
-    // Check 1: DB distinct embedded file count vs file_count; abort if file count exceeds limit
-    const check1 = async (): Promise<{ fileTreeJson: string; distinct_embedded_file_count: number }> => {
+    // Fetch repo status and file tree; abort if file count exceeds limit
+    const checkFileCount = async (): Promise<{ fileTreeJson: string; distinct_embedded_file_count: number }> => {
       let fileTreeJson = cachedFileTree;
       let fileCount = repoMeta.file_count;
 
@@ -74,8 +78,8 @@ export async function handlePrepareSearch(
       return { fileTreeJson: fileTreeJson!, distinct_embedded_file_count: dbStatus.distinct_embedded_file_count };
     };
 
-    // Check 2: total bytes; abort if code size exceeds limit
-    const check2 = async (): Promise<void> => {
+    // Fetch total code size; abort if it exceeds limit
+    const checkCodeSize = async (): Promise<void> => {
       let totalBytes = repoMeta.total_bytes;
 
       if (totalBytes === undefined) {
@@ -94,7 +98,7 @@ export async function handlePrepareSearch(
     let fileTreeJson: string;
     let distinct_embedded_file_count: number;
     try {
-      [{ fileTreeJson, distinct_embedded_file_count }] = await Promise.all([check1(), check2()]);
+      [{ fileTreeJson, distinct_embedded_file_count }] = await Promise.all([checkFileCount(), checkCodeSize()]);
     } catch (err) {
       const reason = signal.aborted && signal.reason instanceof Error
         ? signal.reason.message

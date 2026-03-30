@@ -53,49 +53,49 @@ interface EmbedStreamEvent {
 
 export async function queryRepositoryCode(query: string, repo_url: string): Promise<QueryResult[]> {
 
-  const res = await fetch(`${CL_API_URL}/query-repo`, {
+  const res = await fetch(`${CL_API_URL}/repo/query`, {
     method: "POST",
     headers: apiHeaders(),
     body: JSON.stringify({ query, repo_url: normalizeGitHubUrl(repo_url) }),
   });
 
-  if (!res.ok) throw new Error(`query-repo failed: ${res.status} ${res.statusText}`);
+  if (!res.ok) throw new Error(`repo/query failed: ${res.status} ${res.statusText}`);
 
   return res.json() as Promise<QueryResult[]>;
 }
 
 export async function checkRepositoryStatus(repo_url: string, signal?: AbortSignal): Promise<RepoStatus> {
 
-  const url = new URL(`${CL_API_URL}/repo-status`);
+  const url = new URL(`${CL_API_URL}/repo/status`);
 
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
 
   const res = await fetch(url, { headers: apiHeaders(), signal });
-  if (!res.ok) throw new Error(`repo-status failed: ${res.status} ${res.statusText}`);
+  if (!res.ok) throw new Error(`repo/status failed: ${res.status} ${res.statusText}`);
 
   return res.json() as Promise<RepoStatus>;
 }
 
 export async function getRepositoryFileTree(repo_url: string, signal?: AbortSignal): Promise<RepoFileTree> {
 
-  const url = new URL(`${CL_API_URL}/repo-file-tree`);
+  const url = new URL(`${CL_API_URL}/repo/file-tree`);
 
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
 
   const res = await fetch(url, { headers: apiHeaders(), signal });
-  if (!res.ok) throw new Error(`repo-file-tree failed: ${res.status} ${res.statusText}`);
+  if (!res.ok) throw new Error(`repo/file-tree failed: ${res.status} ${res.statusText}`);
 
   return res.json() as Promise<RepoFileTree>;
 }
 
 export async function getRepositoryCodeSize(repo_url: string, signal?: AbortSignal): Promise<RepoCodeSize> {
 
-  const url = new URL(`${CL_API_URL}/repo-code-size`);
+  const url = new URL(`${CL_API_URL}/repo/code-size`);
 
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
 
   const res = await fetch(url, { headers: apiHeaders(), signal });
-  if (!res.ok) throw new Error(`repo-code-size failed: ${res.status} ${res.statusText}`);
+  if (!res.ok) throw new Error(`repo/code-size failed: ${res.status} ${res.statusText}`);
 
   return res.json() as Promise<RepoCodeSize>;
 }
@@ -105,14 +105,14 @@ export async function embedRepository(
   onProgress?: (path: string, index: number, total: number) => void,
 ): Promise<EmbedResult> {
 
-  const res = await fetch(`${CL_API_URL}/embed-repo`, {
+  const res = await fetch(`${CL_API_URL}/repo/embed`, {
     method: "POST",
     headers: apiHeaders(),
     body: JSON.stringify({ repo_url: normalizeGitHubUrl(repo_url) }),
     signal: AbortSignal.timeout(180_000),
   });
 
-  if (!res.ok) throw new Error(`embed-repo failed: ${res.status} ${res.statusText}`);
+  if (!res.ok) throw new Error(`repo/embed failed: ${res.status} ${res.statusText}`);
 
   const reader = res.body!.getReader();
   const decoder = new TextDecoder();
@@ -142,6 +142,6 @@ export async function embedRepository(
     }
   }
 
-  if (!result) throw new Error("embed-repo: stream ended without done event");
+  if (!result) throw new Error("repo/embed: stream ended without done event");
   return result;
 }

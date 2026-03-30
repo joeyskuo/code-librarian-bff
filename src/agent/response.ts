@@ -1,0 +1,97 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { recordUsage } from "../store/budget.store";
+import { AgentJobState, StreamCallbacks } from "./agent";
+import { logger } from "../lib/logger";
+
+type MessageStream = ReturnType<InstanceType<typeof Anthropic>["messages"]["stream"]>;
+
+const GENERATING_STATUSES = [
+  "Reading through the code…",
+  "Following the data flow…",
+  "Putting it together…",
+  "Nearly done…",
+];
+
+export async function processResponse(
+  stream: MessageStream,
+  state: AgentJobState,
+  callbacks: StreamCallbacks,
+  turn: number,
+): Promise<{ response: Anthropic.Message; turnText: string }> {
+  const { getTurnText, clearStatusInterval } = attachStreamHandlers(stream, state, callbacks);
+
+  // In the final phase, await Claude and metadata generation in parallel
+  const [response] = await Promise.all([
+    stream.finalMessage().finally(clearStatusInterval),
+    state.inFinalPhase && state.metadataPromise
+      ? state.metadataPromise.then(() => null)
+      : Promise.resolve(null),
+  ]);
+  if (state.inFinalPhase && state.metadataPromise) state.metadataPromise = null;
+
+  appendAssistantMessage(response, state);
+  await logUsage(response, state.conversationId, turn);
+
+  return { response, turnText: getTurnText() };
+}
+
+function attachStreamHandlers(
+  stream: MessageStream,
+  state: AgentJobState,
+  callbacks: StreamCallbacks,
+): { getTurnText: () => string; clearStatusInterval: () => void } {
+  let turnText = "";
+  let firstToken = true;
+  let statusInterval: ReturnType<typeof setInterval> | null = null;
+
+  stream.on("text", (text: string) => {
+    if (state.inFinalPhase && firstToken) {
+      firstToken = false;
+      if (statusInterval) { clearInterval(statusInterval); statusInterval = null; }
+      logger.info({ conversationId: state.conversationId }, "Claude TTFT");
+    }
+    turnText += text;
+    if (state.inFinalPhase) callbacks.onDelta(text);
+  });
+
+  if (state.inFinalPhase) {
+    logger.info({ conversationId: state.conversationId }, "Claude final response start");
+    let statusIndex = 0;
+    callbacks.onStatus(GENERATING_STATUSES[statusIndex]);
+    statusInterval = setInterval(() => {
+      if (statusIndex < GENERATING_STATUSES.length - 1) {
+        statusIndex++;
+        callbacks.onStatus(GENERATING_STATUSES[statusIndex]);
+      }
+    }, 5000);
+    // DEBUG: uncomment to dump the full message payload sent to Claude for its final response.
+    // fs.writeFileSync(`claude-payload.json`, JSON.stringify(state.messages, null, 2));
+  }
+
+  return {
+    getTurnText: () => turnText,
+    clearStatusInterval: () => { if (statusInterval) { clearInterval(statusInterval); statusInterval = null; } },
+  };
+}
+
+function appendAssistantMessage(response: Anthropic.Message, state: AgentJobState): void {
+  // After the final response, set a cache breakpoint so follow-up turns read
+  // the full conversation (including Claude's answer) from cache.
+  if (state.inFinalPhase) {
+    const content = response.content.map((block, i) => {
+      if (i === response.content.length - 1 && block.type === "text") {
+        return { type: "text" as const, text: block.text, cache_control: { type: "ephemeral" as const } };
+      }
+      return block;
+    }) as Anthropic.ContentBlockParam[];
+    state.messages.push({ role: "assistant", content });
+  } else {
+    state.messages.push({ role: "assistant", content: response.content });
+  }
+}
+
+async function logUsage(response: Anthropic.Message, conversationId: string, turn: number): Promise<void> {
+  const { input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens } = response.usage;
+  await recordUsage(conversationId, input_tokens, output_tokens, cache_creation_input_tokens ?? 0, cache_read_input_tokens ?? 0);
+  logger.info({ conversationId, turn, input_tokens, output_tokens, cache_read: cache_read_input_tokens ?? 0, cache_write: cache_creation_input_tokens ?? 0, stop_reason: response.stop_reason }, "Claude response");
+}

@@ -5,7 +5,7 @@ import { logger } from "../lib/logger";
 
 type MessageStream = ReturnType<InstanceType<typeof Anthropic>["messages"]["stream"]>;
 
-const GENERATING_STATUSES = [
+const THINKING_MESSAGES = [
   "Reading through the code…",
   "Following the data flow…",
   "Putting it together…",
@@ -56,12 +56,12 @@ function attachStreamHandlers(
 
   if (state.inFinalPhase) {
     logger.info({ conversationId: state.conversationId }, "Claude final response start");
-    let statusIndex = 0;
-    callbacks.onProgress(GENERATING_STATUSES[statusIndex]);
+    let progressIndex = 0;
+    callbacks.onProgress(THINKING_MESSAGES[progressIndex]);
     statusInterval = setInterval(() => {
-      if (statusIndex < GENERATING_STATUSES.length - 1) {
-        statusIndex++;
-        callbacks.onProgress(GENERATING_STATUSES[statusIndex]);
+      if (progressIndex < THINKING_MESSAGES.length - 1) {
+        progressIndex++;
+        callbacks.onProgress(THINKING_MESSAGES[progressIndex]);
       }
     }, 5000);
     // DEBUG: uncomment to dump the full message payload sent to Claude for its final response.

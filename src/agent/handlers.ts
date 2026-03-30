@@ -13,13 +13,20 @@ export async function handleEndTurn(
   // Fallback: Claude ended without calling finalize_response but had query results.
   // Rerank and inject, then loop for one final response turn.
   if (!state.hasReranked && state.mergedResults.length > 0) {
+
     state.hasReranked = true;
+
+    // remove latest message with stop_reason === "end_turn"
     state.messages.pop();
     state.messages.push({ role: "assistant", content: [{ type: "text", text: "Searches complete." }] });
+
     const query = state.enrichedQuery ?? state.prompt;
     const deduped = deduplicateResults(state.mergedResults);
+
     logger.warn({ conversationId: state.conversationId, total: deduped.length, query }, "finalize_response not called. falling back");
+
     callbacks.onProgress("Reranking…");
+
     const top = await rerankWithHaiku(query, deduped, state.conversationId);
 
     callbacks.onAnnotations(state.prompt, query, null);

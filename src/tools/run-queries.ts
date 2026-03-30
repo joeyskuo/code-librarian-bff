@@ -3,6 +3,8 @@ import { queryRepositoryCode } from "../clients/code-librarian-client";
 import { logger } from "../lib/logger";
 import type { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { withSpan } from "../lib/tracing";
+import { rerankWithHaiku } from "../agent/rerank";
+import { deduplicateResults, buildFinalContext } from "./finalize-response";
 
 export async function handleRunQueries(
   toolUse: Anthropic.ToolUseBlock,
@@ -22,13 +24,18 @@ export async function handleRunQueries(
     logger.info({ conversationId: state.conversationId, queries: subQueries }, "run_queries");
 
     const results = await Promise.all(subQueries.map(q => queryRepositoryCode(q, repo_url)));
-    const combined = results.flat();
+    const deduped = deduplicateResults(results.flat());
 
-    state.queryToolUseIds.add(toolUse.id);  // track for deletion later to reduce token writes
-    state.mergedResults.push(...combined);
+    logger.info({ conversationId: state.conversationId, total: deduped.length, query }, "Reranking with Haiku");
+    callbacks.onProgress("Reranking…");
 
-    span.setAttribute("output.value", JSON.stringify({ results_count: combined.length }));
+    const rerankedResults = await rerankWithHaiku(query, deduped, state.conversationId);
+    state.rankedResults = rerankedResults;
+    callbacks.onAnnotations(state.prompt, query, null);
+    callbacks.onProgress("Generating response…");
 
-    return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify(combined) };
+    span.setAttributes({ "output.value": JSON.stringify({ results_count: deduped.length, ranked_count: rerankedResults.length }) });
+
+    return { type: "tool_result" as const, tool_use_id: toolUse.id, content: buildFinalContext(rerankedResults) };
   });
 }

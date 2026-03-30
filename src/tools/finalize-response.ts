@@ -1,8 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { QueryResult, RankedResult, rerankWithHaiku } from "../agent/rerank";
-import { logger } from "../lib/logger";
-import type { AgentJobState, StreamCallbacks } from "../agent/agent";
-import { withSpan } from "../lib/tracing";
+import { QueryResult, RankedResult } from "../agent/rerank";
 
 export function deduplicateResults(results: QueryResult[]): QueryResult[] {
   const seen = new Set<string>();
@@ -29,44 +25,7 @@ export function mergeByFile(results: RankedResult[]): RankedResult[] {
   return Array.from(map.values());
 }
 
-// Code sections passed to Claude as the finalize_response tool result.
-// Includes full code content since query result messages are stripped before the final turn.
+// Code sections passed to Claude as the run_queries tool result.
 export function buildFinalContext(results: QueryResult[]): Array<{ type: "text"; text: string }> {
   return results.map(r => ({ type: "text" as const, text: `### ${r.filename}\n${r.content}` }));
-}
-
-export async function handleFinalizeResponse(
-  toolUse: Anthropic.ToolUseBlock,
-  state: AgentJobState,
-  callbacks: StreamCallbacks,
-): Promise<Anthropic.ToolResultBlockParam> {
-  return withSpan("finalize_response", {}, async (span) => {
-    const query = state.enrichedQuery ?? state.prompt;
-    const deduped = deduplicateResults(state.mergedResults);
-
-    // Strip query result content from message history; no longer needed
-    for (const msg of state.messages) {
-      if (msg.role === "user" && Array.isArray(msg.content)) {
-        for (const block of msg.content as Anthropic.ToolResultBlockParam[]) {
-          if (block.type === "tool_result" && state.queryToolUseIds.has(block.tool_use_id)) {
-            block.content = "";
-          }
-        }
-      }
-    }
-    logger.info({ conversationId: state.conversationId, total: state.mergedResults.length, deduped: deduped.length, query }, "Reranking with Haiku");
-
-    callbacks.onProgress("Reranking…");
-    const rerankedResults = await rerankWithHaiku(query, deduped, state.conversationId);
-
-    state.rankedResults = rerankedResults;
-    callbacks.onAnnotations(state.prompt, query, null);
-    callbacks.onProgress("Generating response…");
-    span.setAttributes({ "input.value": JSON.stringify({ query, results_count: deduped.length }), "output.value": JSON.stringify({ ranked_results_count: rerankedResults.length }) });
-    return {
-      type: "tool_result" as const,
-      tool_use_id: toolUse.id,
-      content: buildFinalContext(rerankedResults),
-    };
-  });
 }

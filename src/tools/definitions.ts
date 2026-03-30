@@ -1,18 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
 
-export const finalizeResponseTool: Anthropic.Tool = {
-  name: "finalize_response",
-  description:
-    "Call this after all searches are complete. Triggers ranking of all collected results and returns " +
-    "the most relevant code sections. You must call this before writing your answer. Do not respond to " +
-    "the user until you have received the ranked results from this tool.",
-  input_schema: {
-    type: "object" as const,
-    properties: {},
-    required: [],
-  },
-};
-
 export const prepareSearchTool: Anthropic.Tool = {
   name: "prepare_search",
   description:
@@ -84,5 +71,4 @@ export const staticTools: Anthropic.Tool[] = [
   runQueriesTool,
   embedRepositoryTool,
   prepareSearchTool,
-  finalizeResponseTool,
 ];

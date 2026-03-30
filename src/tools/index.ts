@@ -3,7 +3,6 @@ import { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { logger } from "../lib/logger";
 import { handlePrepareSearch } from "./prepare-search";
 import { handleRunQueries } from "./run-queries";
-import { handleFinalizeResponse } from "./finalize-response";
 import { handleEmbedRepository } from "./embed-repository";
 
 export { staticTools } from "./definitions";
@@ -22,10 +21,6 @@ export async function routeToolCall(
 
     case "prepare_search":
       return handlePrepareSearch(toolUse, state, callbacks);
-
-    case "finalize_response":
-      if (state.rankedResults.length === 0) return handleFinalizeResponse(toolUse, state, callbacks);
-      break;
 
     case "run_queries":
       return handleRunQueries(toolUse, state, callbacks);

@@ -1,5 +1,5 @@
-import { getMessages, setMessages, isConversationOverBudget } from "../store/conversation.store";
-import { isOverBudget } from "../store/budget.store";
+import { getMessages, setMessages } from "../store/conversation.store";
+import { isOverBudget, isConversationOverBudget } from "../store/budget.store";
 import { AgentJobState, AgentJobData, StreamCallbacks } from "../agent/agent";
 import { logger } from "../lib/logger";
 import { runTurn } from "./turn";

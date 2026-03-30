@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { routeToolCall, deduplicateResults, mergeByFile, buildFinalContext } from "../tools";
 import { AgentJobState, StreamCallbacks } from "../agent/agent";
-import { rerankWithHaiku, generateAnnotations } from "./rerank";
+import { rerankWithHaiku } from "./rerank";
 import { logger } from "../lib/logger";
 
 export async function handleEndTurn(
@@ -12,9 +12,7 @@ export async function handleEndTurn(
 
   // Fallback: Claude ended without calling finalize_response but had query results.
   // Rerank and inject, then loop for one final response turn.
-  if (!state.hasReranked && state.mergedResults.length > 0) {
-
-    state.hasReranked = true;
+  if (state.rankedResults.length === 0 && state.mergedResults.length > 0) {
 
     // remove latest message with stop_reason === "end_turn"
     state.messages.pop();
@@ -27,18 +25,11 @@ export async function handleEndTurn(
 
     callbacks.onProgress("Reranking…");
 
-    const top = await rerankWithHaiku(query, deduped, state.conversationId);
+    state.rankedResults = await rerankWithHaiku(query, deduped, state.conversationId);
+    callbacks.onAnnotations(state.prompt, query, null);
 
-    callbacks.onAnnotations(state.prompt, query, null); // pending signal
-
-    // send annotations to client
-    generateAnnotations(query, top, state.conversationId)
-      .then(annotation => { callbacks.onAnnotations(state.prompt, query, mergeByFile(annotation)); })
-      .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Fallback annotation failed"); });
-
-    // set up final turn
     state.messages.push({ role: "user", content: [
-      ...buildFinalContext(top),
+      ...buildFinalContext(state.rankedResults),
       { type: "text", text: `Query: "${query}"\n\nAnswer the user's question based on the code above.` },
     ]});
     state.hasRankedContext = true;

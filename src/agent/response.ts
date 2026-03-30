@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { recordUsage } from "../store/budget.store";
 import { AgentJobState, StreamCallbacks } from "./agent";
+import { generateAnnotations } from "./rerank";
+import { mergeByFile } from "../tools";
 import { logger } from "../lib/logger";
 
 type MessageStream = ReturnType<InstanceType<typeof Anthropic>["messages"]["stream"]>;
@@ -20,7 +22,15 @@ export async function processResponse(
 ): Promise<{ response: Anthropic.Message; turnText: string }> {
   const { getTurnText, clearStatusInterval } = attachStreamHandlers(stream, state, callbacks);
 
-  const response = await stream.finalMessage().finally(clearStatusInterval);
+  const query = state.enrichedQuery ?? state.prompt;
+  const [response] = await Promise.all([
+    stream.finalMessage().finally(clearStatusInterval),
+    state.hasRankedContext
+      ? generateAnnotations(query, state.rankedResults, state.conversationId)
+          .then(annotation => callbacks.onAnnotations(state.prompt, query, mergeByFile(annotation)))
+          .catch(err => logger.warn({ conversationId: state.conversationId, err: String(err) }, "Annotation generation failed"))
+      : Promise.resolve(),
+  ]);
 
   appendAssistantMessage(response, state);
   await logUsage(response, state.conversationId, turn);

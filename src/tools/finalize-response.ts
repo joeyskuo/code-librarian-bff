@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { QueryResult, RankedResult, rerankWithHaiku, generateAnnotations } from "../agent/rerank";
+import { QueryResult, RankedResult, rerankWithHaiku } from "../agent/rerank";
 import { logger } from "../lib/logger";
 import type { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { withSpan } from "../lib/tracing";
@@ -41,7 +41,6 @@ export async function handleFinalizeResponse(
   callbacks: StreamCallbacks,
 ): Promise<Anthropic.ToolResultBlockParam> {
   return withSpan("finalize_response", {}, async (span) => {
-    state.hasReranked = true;
     const query = state.enrichedQuery ?? state.prompt;
     const deduped = deduplicateResults(state.mergedResults);
 
@@ -60,12 +59,8 @@ export async function handleFinalizeResponse(
     callbacks.onProgress("Reranking…");
     const rerankedResults = await rerankWithHaiku(query, deduped, state.conversationId);
 
-    // send annotation pending signal, then start request
+    state.rankedResults = rerankedResults;
     callbacks.onAnnotations(state.prompt, query, null);
-    generateAnnotations(query, rerankedResults, state.conversationId)
-      .then(annotation => { callbacks.onAnnotations(state.prompt, query, mergeByFile(annotation)); })
-      .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Annotation generation failed"); });
-
     state.hasRankedContext = true;
     callbacks.onProgress("Generating response…");
     span.setAttributes({ "input.value": JSON.stringify({ query, results_count: deduped.length }), "output.value": JSON.stringify({ ranked_results_count: rerankedResults.length }) });

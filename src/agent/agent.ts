@@ -16,8 +16,6 @@ export interface StreamCallbacks {
 
 export interface AgentJobState extends AgentJobData {
   enrichedQuery: string | undefined;
-  mergedResults: QueryResult[];
-  queryToolUseIds: Set<string>;
   rankedResults: QueryResult[];
   messages: Anthropic.MessageParam[];
 };

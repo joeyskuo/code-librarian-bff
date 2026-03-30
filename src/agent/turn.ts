@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { SYSTEM_PROMPT } from "../prompts/system-prompt";
-import { recordUsage } from "../infra/redis";
+import { recordUsage } from "../store/budget.store";
 import { staticTools } from "../tools";
 import { AgentJobState, StreamCallbacks } from "./agent";
 import { logger } from "../lib/logger";

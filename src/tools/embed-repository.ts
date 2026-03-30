@@ -3,7 +3,7 @@ import { embedRepository } from "../clients/code-librarian-client";
 import { logger } from "../lib/logger";
 import type { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { withSpan } from "../lib/tracing";
-import { isEmbedOverBudget } from "../infra/redis";
+import { isEmbedOverBudget } from "../store/budget.store";
 
 
 export async function handleEmbedRepository(

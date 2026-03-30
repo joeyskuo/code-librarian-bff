@@ -1,8 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
-import {
-  getCachedToolResult, setCachedToolResult,
-  getRepoMeta, setRepoMetaField, getPreparedEmbeddings, markRepoPrepared,
-} from "../infra/redis";
+import { getCachedToolResult, setCachedToolResult, getPreparedEmbeddings, markRepoPrepared } from "../store/conversation.store";
+import { getRepoMeta, setRepoMetaField } from "../store/repo.store";
 import {
   checkRepositoryStatus, getRepositoryFileTree, getRepositoryCodeSize,
 } from "../clients/code-librarian-client";

@@ -27,10 +27,8 @@ export interface AgentJobState extends AgentJobData {
 
 export async function runAgentStream(agentJobData: AgentJobData, streamCallbacks: StreamCallbacks): Promise<void> {
 
-  const { conversationId, prompt } = agentJobData;
-
   await withSpan( "agent", 
-                  { "langfuse.session.id": conversationId, "input.value": prompt },
+                  { "langfuse.session.id": agentJobData.conversationId, "input.value": agentJobData.prompt },
                   () => runAgentLoop(agentJobData, streamCallbacks)
   );
 }

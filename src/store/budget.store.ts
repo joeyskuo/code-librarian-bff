@@ -1,5 +1,4 @@
 import { redis } from "../infra/redis";
-import { recordConversationCost } from "./conversation.store";
 
 // Pricing for claude-sonnet-4-6 (per million tokens)
 const INPUT_COST_PER_M = 3.0;
@@ -12,6 +11,9 @@ const WEEKLY_BUDGET_USD = 5.0;
 
 const EMBED_WEEKLY_BUDGET_KEY = "usage:weekly_embed_cost";
 const EMBED_WEEKLY_BUDGET_USD = 5.0;
+
+const CONVERSATION_BUDGET_USD = 0.50;
+const SESSION_TTL_SECONDS = 60 * 60 * 2; // 2 hours
 
 function secondsUntilNextMonday(): number {
   const now = new Date();
@@ -30,6 +32,18 @@ export async function isOverBudget(): Promise<boolean> {
 export async function isEmbedOverBudget(): Promise<boolean> {
   const total = await redis.get(EMBED_WEEKLY_BUDGET_KEY);
   return total !== null && parseFloat(total) >= EMBED_WEEKLY_BUDGET_USD;
+}
+
+export async function isConversationOverBudget(conversationId: string): Promise<boolean> {
+  const total = await redis.get(`conversation:${conversationId}:cost`);
+  return total !== null && parseFloat(total) >= CONVERSATION_BUDGET_USD;
+}
+
+export async function recordConversationCost(conversationId: string, cost: number): Promise<void> {
+  const pipeline = redis.pipeline();
+  pipeline.incrbyfloat(`conversation:${conversationId}:cost`, cost);
+  pipeline.expire(`conversation:${conversationId}:cost`, SESSION_TTL_SECONDS);
+  await pipeline.exec();
 }
 
 export async function recordUsage(

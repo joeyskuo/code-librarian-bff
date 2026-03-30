@@ -1,6 +1,7 @@
 import { redis } from "../infra/redis";
 
 const REPO_META_TTL_SECONDS = 60 * 60 * 24; // 24 hours
+const SESSION_TTL_SECONDS = 60 * 60 * 2; // 2 hours
 
 export interface RepoMeta {
   file_count: number;
@@ -21,4 +22,13 @@ export async function setRepoMetaField(ownerRepo: string, field: keyof RepoMeta,
   pipeline.hset(`repo:${ownerRepo}`, field, String(value));
   pipeline.expire(`repo:${ownerRepo}`, REPO_META_TTL_SECONDS);
   await pipeline.exec();
+}
+
+export async function getPreparedEmbeddings(conversationId: string, ownerRepo: string): Promise<number | null> {
+  const val = await redis.get(`conversation:${conversationId}:prepared:${ownerRepo}`);
+  return val !== null ? parseInt(val, 10) : null;
+}
+
+export async function markRepoPrepared(conversationId: string, ownerRepo: string, embeddings: number): Promise<void> {
+  await redis.set(`conversation:${conversationId}:prepared:${ownerRepo}`, String(embeddings), "EX", SESSION_TTL_SECONDS);
 }

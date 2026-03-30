@@ -16,7 +16,6 @@ export async function getRepoMeta(ownerRepo: string): Promise<Partial<RepoMeta>>
   return result;
 }
 
-// Writes a single field so parallel checks don't clobber each other.
 export async function setRepoMetaField(ownerRepo: string, field: keyof RepoMeta, value: number): Promise<void> {
   const pipeline = redis.pipeline();
   pipeline.hset(`repo:${ownerRepo}`, field, String(value));

@@ -12,8 +12,9 @@ export async function handleRunQueries(
 
   return withSpan("run_queries", {}, async (span) => {
 
-    const { queries, repo_url } = toolUse.input as { queries: string[]; repo_url: string };
-    const subQueries = queries.slice(0, 3);
+    const { sub_queries, repo_url } = toolUse.input as { sub_queries: string[]; repo_url: string };
+    const subQueries = sub_queries.slice(0, 3);
+    const query = state.enrichedQuery ?? state.prompt;
 
     span.setAttributes({ "input.value": JSON.stringify({ queries: subQueries, repo_url }) });
 

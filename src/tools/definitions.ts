@@ -44,22 +44,22 @@ export const runQueriesTool: Anthropic.Tool = {
   name: "run_queries",
   description:
     "Run up to 3 targeted semantic searches against the repository in parallel.\n\n" +
-    "Use the file tree from prepare_search to write queries that reference specific files, " +
-    "directories, or modules. Issue all queries in a single call; each should cover a " +
+    "Use the file tree from prepare_search to write sub-queries that reference specific files, " +
+    "directories, or modules. Issue all sub-queries in a single call; each should cover a " +
     "distinct aspect of the question.\n\n" +
     "repo_url must be a GitHub repository URL (e.g. https://github.com/owner/repo).\n\n" +
     "Returns combined matches with: filename, file_path, file_url, content, similarity (0-1), start_line, end_line.",
   input_schema: {
     type: "object" as const,
     properties: {
-      queries: {
+      sub_queries: {
         type: "array",
-        description: "Up to 3 targeted queries, each focused on a distinct aspect of the question.",
+        description: "Up to 3 targeted sub-queries, each focused on a distinct aspect of the question.",
         items: { type: "string" },
       },
       repo_url: { type: "string" },
     },
-    required: ["queries", "repo_url"],
+    required: ["sub_queries", "repo_url"],
   },
 };
 

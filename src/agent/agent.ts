@@ -20,7 +20,6 @@ export interface AgentJobState extends AgentJobData {
   queryToolUseIds: Set<string>;
   hasRankedContext: boolean;
   hasReranked: boolean;
-  metadataPromise: Promise<void> | null;
   messages: Anthropic.MessageParam[];
 };
 

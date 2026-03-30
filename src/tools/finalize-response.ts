@@ -58,21 +58,21 @@ export async function handleFinalizeResponse(
     logger.info({ conversationId: state.conversationId, total: state.mergedResults.length, deduped: deduped.length, query }, "Reranking with Haiku");
 
     callbacks.onProgress("Reranking…");
-    const top = await rerankWithHaiku(query, deduped, state.conversationId);
+    const rerankedResults = await rerankWithHaiku(query, deduped, state.conversationId);
 
-    // Fire Sonnet metadata concurrently with Claude's final response
+    // send annotation pending signal, then start request
     callbacks.onAnnotations(state.prompt, query, null);
-    state.metadataPromise = generateAnnotations(query, top, state.conversationId)
-      .then(metadata => { callbacks.onAnnotations(state.prompt, query, mergeByFile(metadata)); })
-      .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Metadata generation failed"); });
+    generateAnnotations(query, rerankedResults, state.conversationId)
+      .then(annotation => { callbacks.onAnnotations(state.prompt, query, mergeByFile(annotation)); })
+      .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Annotation generation failed"); });
 
     state.hasRankedContext = true;
     callbacks.onProgress("Generating response…");
-    span.setAttributes({ "input.value": JSON.stringify({ query, results_count: deduped.length }), "output.value": JSON.stringify({ top_count: top.length }) });
+    span.setAttributes({ "input.value": JSON.stringify({ query, results_count: deduped.length }), "output.value": JSON.stringify({ ranked_results_count: rerankedResults.length }) });
     return {
       type: "tool_result" as const,
       tool_use_id: toolUse.id,
-      content: buildFinalContext(top),
+      content: buildFinalContext(rerankedResults),
     };
   });
 }

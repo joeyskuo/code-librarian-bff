@@ -90,7 +90,7 @@ export async function rerankWithHaiku(
   return top;
 }
 
-// ── Step 2: Haiku metadata ───────────────────────────────────────────────────
+// ── Step 2: Haiku annotations ───────────────────────────────────────────────────
 // Generates relevance sentence + highlight line ranges for the pre-selected top N.
 // Runs concurrently with Claude's final streaming response.
 
@@ -138,7 +138,7 @@ export async function generateAnnotations(
   results: QueryResult[],
   conversationId: string,
 ): Promise<RankedResult[]> {
-  logger.info({ conversationId, query }, "Haiku metadata start");
+  logger.info({ conversationId, query }, "Haiku annotations start");
   const resultsText = results
     .map((r, i) => `[${i + 1}] ${r.filename} (${r.file_path}) url=${r.file_url} lines ${r.start_line}-${r.end_line}\n${r.content}`)
     .join("\n\n---\n\n");
@@ -158,23 +158,23 @@ export async function generateAnnotations(
 
   const { input_tokens, output_tokens } = response.usage;
   await recordUsage(conversationId, input_tokens, output_tokens);
-  logger.info({ conversationId, input_tokens, output_tokens, query }, "Haiku metadata");
+  logger.info({ conversationId, input_tokens, output_tokens, query }, "Haiku annotations");
 
   const toolUse = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
   if (!toolUse) {
-    logger.warn({ conversationId }, "Metadata: no tool use, returning bare results");
+    logger.warn({ conversationId }, "Metadata (Annotations): no tool use, returning bare results");
     return results.map(({ content: _c, similarity: _s, ...r }) => ({ ...r, relevance: "", highlights: [] }));
   }
 
-  const { results: metadata } = toolUse.input as { results: RankedResult[] };
+  const { results: annotations } = toolUse.input as { results: RankedResult[] };
 
   // Haiku doesn't receive file_url/file_path in the prompt, so merge them from the source results
   const sourceByPath = new Map(results.map(r => [r.file_path, r]));
-  const merged = metadata.map(m => {
-    const source = sourceByPath.get(m.file_path);
-    return source ? { ...m, file_url: source.file_url } : m;
+  const merged = annotations.map(a => {
+    const source = sourceByPath.get(a.file_path);
+    return source ? { ...a, file_url: source.file_url } : a;
   });
 
-  logger.info({ conversationId, count: merged.length }, "Metadata generated");
+  logger.info({ conversationId, count: merged.length }, "Annotations generated");
   return merged;
 }

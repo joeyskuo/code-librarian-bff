@@ -37,7 +37,6 @@ export async function runAgentLoop(
     queryToolUseIds: new Set(),
     hasRankedContext: false,
     hasReranked: false,
-    metadataPromise: null,
     messages,
     prompt,
     conversationId
@@ -48,6 +47,5 @@ export async function runAgentLoop(
     if (result === "break") break;
   }
 
-  if (agentJobState.metadataPromise) await agentJobState.metadataPromise;
   await setMessages(conversationId, messages);
 }

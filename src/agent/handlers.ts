@@ -32,9 +32,9 @@ export async function handleEndTurn(
     callbacks.onAnnotations(state.prompt, query, null); // pending signal
 
     // send annotations to client
-    state.metadataPromise = generateAnnotations(query, top, state.conversationId)
-      .then(metadata => { callbacks.onAnnotations(state.prompt, query, mergeByFile(metadata)); })
-      .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Fallback metadata failed"); });
+    generateAnnotations(query, top, state.conversationId)
+      .then(annotation => { callbacks.onAnnotations(state.prompt, query, mergeByFile(annotation)); })
+      .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Fallback annotation failed"); });
 
     // set up final turn
     state.messages.push({ role: "user", content: [

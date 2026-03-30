@@ -20,14 +20,7 @@ export async function processResponse(
 ): Promise<{ response: Anthropic.Message; turnText: string }> {
   const { getTurnText, clearStatusInterval } = attachStreamHandlers(stream, state, callbacks);
 
-  // In the final phase, await Claude and metadata generation in parallel
-  const [response] = await Promise.all([
-    stream.finalMessage().finally(clearStatusInterval),
-    state.hasRankedContext && state.metadataPromise
-      ? state.metadataPromise.then(() => null)
-      : Promise.resolve(null),
-  ]);
-  if (state.hasRankedContext && state.metadataPromise) state.metadataPromise = null;
+  const response = await stream.finalMessage().finally(clearStatusInterval);
 
   appendAssistantMessage(response, state);
   await logUsage(response, state.conversationId, turn);

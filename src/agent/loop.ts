@@ -36,7 +36,7 @@ export async function runAgentLoop(
     mergedResults: [],
     queryToolUseIds: new Set(),
     hasRankedContext: false,
-    hasReranked: false,
+    rankedResults: [],
     messages,
     prompt,
     conversationId

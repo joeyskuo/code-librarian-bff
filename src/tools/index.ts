@@ -24,7 +24,7 @@ export async function routeToolCall(
       return handlePrepareSearch(toolUse, state, callbacks);
 
     case "finalize_response":
-      if (!state.hasReranked) return handleFinalizeResponse(toolUse, state, callbacks);
+      if (state.rankedResults.length === 0) return handleFinalizeResponse(toolUse, state, callbacks);
       break;
 
     case "run_queries":

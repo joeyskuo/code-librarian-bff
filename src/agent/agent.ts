@@ -19,7 +19,7 @@ export interface AgentJobState extends AgentJobData {
   mergedResults: QueryResult[];
   queryToolUseIds: Set<string>;
   hasRankedContext: boolean;
-  hasReranked: boolean;
+  rankedResults: QueryResult[];
   messages: Anthropic.MessageParam[];
 };
 

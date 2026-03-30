@@ -1,5 +1,4 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { isEmbedOverBudget } from "../infra/redis";
 import { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { logger } from "../lib/logger";
 import { handlePrepareSearch } from "./prepare-search";
@@ -18,17 +17,8 @@ export async function routeToolCall(
 
   switch (toolUse.name) {
 
-    case "embed_repository": {
-      if (await isEmbedOverBudget()) {
-        logger.warn({ conversationId: state.conversationId }, "Embed budget exceeded");
-        return {
-          type: "tool_result" as const,
-          tool_use_id: toolUse.id,
-          content: JSON.stringify({ error: "Weekly embedding budget exceeded. Please try again on Monday." }),
-        };
-      }
-      return handleEmbedRepository(toolUse, callbacks, state.conversationId);
-    }
+    case "embed_repository":
+      return handleEmbedRepository(toolUse, state, callbacks);
 
     case "prepare_search":
       return handlePrepareSearch(toolUse, state, callbacks);

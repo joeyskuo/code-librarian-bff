@@ -40,6 +40,17 @@ export interface EmbedResult {
   failed: number;
 }
 
+interface EmbedStreamEvent {
+  type: string;
+  path?: string;
+  index?: number;
+  total?: number;
+  repo?: string;
+  status?: string;
+  files?: number;
+  failed?: number;
+}
+
 export async function queryRepositoryCode(query: string, repo_url: string): Promise<QueryResult[]> {
   const res = await fetch(`${CL_API_URL}/query-repo`, {
     method: "POST",
@@ -78,12 +89,14 @@ export async function embedRepository(
   repo_url: string,
   onProgress?: (path: string, index: number, total: number) => void,
 ): Promise<EmbedResult> {
+
   const res = await fetch(`${CL_API_URL}/embed-repo`, {
     method: "POST",
     headers: apiHeaders(),
     body: JSON.stringify({ repo_url: normalizeGitHubUrl(repo_url) }),
     signal: AbortSignal.timeout(180_000),
   });
+
   if (!res.ok) throw new Error(`embed-repo failed: ${res.status} ${res.statusText}`);
 
   const reader = res.body!.getReader();
@@ -92,14 +105,20 @@ export async function embedRepository(
   let result: EmbedResult | null = null;
 
   while (true) {
+
     const { done, value } = await reader.read();
+
     if (done) break;
+
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split("\n");
     buffer = lines.pop()!;
+
     for (const line of lines) {
       if (!line.trim()) continue;
-      const event = JSON.parse(line) as { type: string; path?: string; index?: number; total?: number; repo?: string; status?: string; files?: number; failed?: number };
+
+      const event = JSON.parse(line) as EmbedStreamEvent;
+
       if ((event.type === "file" || event.type === "file_error") && onProgress) {
         onProgress(event.path!, event.index!, event.total!);
       } else if (event.type === "done") {

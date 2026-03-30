@@ -15,28 +15,30 @@ export async function routeToolCall(
   state: AgentJobState,
   callbacks: StreamCallbacks,
 ): Promise<Anthropic.ToolResultBlockParam> {
-  if (toolUse.name === "embed_repository") {
-    if (await isEmbedOverBudget()) {
-      logger.warn({ conversationId: state.conversationId }, "Embed budget exceeded");
-      return {
-        type: "tool_result" as const,
-        tool_use_id: toolUse.id,
-        content: JSON.stringify({ error: "Weekly embedding budget exceeded. Please try again on Monday." }),
-      };
+
+  switch (toolUse.name) {
+
+    case "embed_repository": {
+      if (await isEmbedOverBudget()) {
+        logger.warn({ conversationId: state.conversationId }, "Embed budget exceeded");
+        return {
+          type: "tool_result" as const,
+          tool_use_id: toolUse.id,
+          content: JSON.stringify({ error: "Weekly embedding budget exceeded. Please try again on Monday." }),
+        };
+      }
+      return handleEmbedRepository(toolUse, callbacks, state.conversationId);
     }
-    return handleEmbedRepository(toolUse, callbacks, state.conversationId);
-  }
 
-  if (toolUse.name === "prepare_search") {
-    return handlePrepareSearch(toolUse, state, callbacks);
-  }
+    case "prepare_search":
+      return handlePrepareSearch(toolUse, state, callbacks);
 
-  if (toolUse.name === "finalize_response" && !state.hasReranked) {
-    return handleFinalizeResponse(toolUse, state, callbacks);
-  }
+    case "finalize_response":
+      if (!state.hasReranked) return handleFinalizeResponse(toolUse, state, callbacks);
+      break;
 
-  if (toolUse.name === "run_queries") {
-    return handleRunQueries(toolUse, state, callbacks);
+    case "run_queries":
+      return handleRunQueries(toolUse, state, callbacks);
   }
 
   logger.warn({ conversationId: state.conversationId, tool: toolUse.name }, "Unknown tool");

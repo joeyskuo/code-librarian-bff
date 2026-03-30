@@ -19,7 +19,7 @@ export async function runTurn(
     tools: staticTools,
     // On the final turn, prevent Claude from calling tools while keeping the tools
     // array in the request so the cache key stays consistent with earlier turns.
-    ...(state.hasRankedContext ? { tool_choice: { type: "none" as const } } : {}),
+    ...(state.rankedResults.length > 0 ? { tool_choice: { type: "none" as const } } : {}),
     messages: state.messages,
   });
 

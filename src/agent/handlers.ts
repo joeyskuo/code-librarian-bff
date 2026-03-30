@@ -32,12 +32,11 @@ export async function handleEndTurn(
       ...buildFinalContext(state.rankedResults),
       { type: "text", text: `Query: "${query}"\n\nAnswer the user's question based on the code above.` },
     ]});
-    state.hasRankedContext = true;
     callbacks.onProgress("Generating response…");
     return "continue";
   }
 
-  if (!state.hasRankedContext && turnText) callbacks.onDelta(turnText);
+  if (state.rankedResults.length === 0 && turnText) callbacks.onDelta(turnText);
   return "break";
 }
 
@@ -55,7 +54,7 @@ export async function handleToolUse(
 
   // In the final phase, append the enriched query + instruction as a text block
   // alongside the tool results so data and instructions stay separate.
-  const finalContent: Anthropic.MessageParam["content"] = state.hasRankedContext
+  const finalContent: Anthropic.MessageParam["content"] = state.rankedResults.length > 0
     ? [...toolResults, { type: "text", text: `Query: "${state.enrichedQuery ?? state.prompt}"\n\nAnswer the user's question based on the code above.` }]
     : toolResults;
   state.messages.push({ role: "user", content: finalContent });

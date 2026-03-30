@@ -61,7 +61,6 @@ export async function handleFinalizeResponse(
 
     state.rankedResults = rerankedResults;
     callbacks.onAnnotations(state.prompt, query, null);
-    state.hasRankedContext = true;
     callbacks.onProgress("Generating response…");
     span.setAttributes({ "input.value": JSON.stringify({ query, results_count: deduped.length }), "output.value": JSON.stringify({ ranked_results_count: rerankedResults.length }) });
     return {

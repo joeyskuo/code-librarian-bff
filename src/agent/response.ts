@@ -25,7 +25,7 @@ export async function processResponse(
   const query = state.enrichedQuery ?? state.prompt;
   const [response] = await Promise.all([
     stream.finalMessage().finally(clearStatusInterval),
-    state.hasRankedContext
+    state.rankedResults.length > 0
       ? generateAnnotations(query, state.rankedResults, state.conversationId)
           .then(annotation => callbacks.onAnnotations(state.prompt, query, mergeByFile(annotation)))
           .catch(err => logger.warn({ conversationId: state.conversationId, err: String(err) }, "Annotation generation failed"))
@@ -48,16 +48,16 @@ function attachStreamHandlers(
   let statusInterval: ReturnType<typeof setInterval> | null = null;
 
   stream.on("text", (text: string) => {
-    if (state.hasRankedContext && firstToken) {
+    if (state.rankedResults.length > 0 && firstToken) {
       firstToken = false;
       if (statusInterval) { clearInterval(statusInterval); statusInterval = null; }
       logger.info({ conversationId: state.conversationId }, "Claude TTFT");
     }
     turnText += text;
-    if (state.hasRankedContext) callbacks.onDelta(text);
+    if (state.rankedResults.length > 0) callbacks.onDelta(text);
   });
 
-  if (state.hasRankedContext) {
+  if (state.rankedResults.length > 0) {
     logger.info({ conversationId: state.conversationId }, "Claude final response start");
     let progressIndex = 0;
     callbacks.onProgress(THINKING_MESSAGES[progressIndex]);
@@ -80,7 +80,7 @@ function attachStreamHandlers(
 function appendAssistantMessage(response: Anthropic.Message, state: AgentJobState): void {
   // After the final response, set a cache breakpoint so follow-up turns read
   // the full conversation (including Claude's answer) from cache.
-  if (state.hasRankedContext) {
+  if (state.rankedResults.length > 0) {
     const content = response.content.map((block, i) => {
       if (i === response.content.length - 1 && block.type === "text") {
         return { type: "text" as const, text: block.text, cache_control: { type: "ephemeral" as const } };

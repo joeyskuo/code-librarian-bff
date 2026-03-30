@@ -18,7 +18,7 @@ export interface AgentJobState extends AgentJobData {
   enrichedQuery: string | undefined;
   mergedResults: QueryResult[];
   queryToolUseIds: Set<string>;
-  inFinalPhase: boolean;
+  hasRankedContext: boolean;
   hasReranked: boolean;
   metadataPromise: Promise<void> | null;
   messages: Anthropic.MessageParam[];

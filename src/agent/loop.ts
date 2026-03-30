@@ -35,7 +35,7 @@ export async function runAgentLoop(
     enrichedQuery: undefined,
     mergedResults: [],
     queryToolUseIds: new Set(),
-    inFinalPhase: false,
+    hasRankedContext: false,
     hasReranked: false,
     metadataPromise: null,
     messages,

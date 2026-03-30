@@ -29,21 +29,24 @@ export async function handleEndTurn(
 
     const top = await rerankWithHaiku(query, deduped, state.conversationId);
 
-    callbacks.onAnnotations(state.prompt, query, null);
+    callbacks.onAnnotations(state.prompt, query, null); // pending signal
+
+    // send annotations to client
     state.metadataPromise = generateAnnotations(query, top, state.conversationId)
       .then(metadata => { callbacks.onAnnotations(state.prompt, query, mergeByFile(metadata)); })
       .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Fallback metadata failed"); });
 
+    // set up final turn
     state.messages.push({ role: "user", content: [
       ...buildFinalContext(top),
       { type: "text", text: `Query: "${query}"\n\nAnswer the user's question based on the code above.` },
     ]});
-    state.inFinalPhase = true;
+    state.hasRankedContext = true;
     callbacks.onProgress("Generating response…");
     return "continue";
   }
 
-  if (!state.inFinalPhase && turnText) callbacks.onDelta(turnText);
+  if (!state.hasRankedContext && turnText) callbacks.onDelta(turnText);
   return "break";
 }
 
@@ -61,7 +64,7 @@ export async function handleToolUse(
 
   // In the final phase, append the enriched query + instruction as a text block
   // alongside the tool results so data and instructions stay separate.
-  const finalContent: Anthropic.MessageParam["content"] = state.inFinalPhase
+  const finalContent: Anthropic.MessageParam["content"] = state.hasRankedContext
     ? [...toolResults, { type: "text", text: `Query: "${state.enrichedQuery ?? state.prompt}"\n\nAnswer the user's question based on the code above.` }]
     : toolResults;
   state.messages.push({ role: "user", content: finalContent });

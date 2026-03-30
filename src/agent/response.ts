@@ -23,11 +23,11 @@ export async function processResponse(
   // In the final phase, await Claude and metadata generation in parallel
   const [response] = await Promise.all([
     stream.finalMessage().finally(clearStatusInterval),
-    state.inFinalPhase && state.metadataPromise
+    state.hasRankedContext && state.metadataPromise
       ? state.metadataPromise.then(() => null)
       : Promise.resolve(null),
   ]);
-  if (state.inFinalPhase && state.metadataPromise) state.metadataPromise = null;
+  if (state.hasRankedContext && state.metadataPromise) state.metadataPromise = null;
 
   appendAssistantMessage(response, state);
   await logUsage(response, state.conversationId, turn);
@@ -45,16 +45,16 @@ function attachStreamHandlers(
   let statusInterval: ReturnType<typeof setInterval> | null = null;
 
   stream.on("text", (text: string) => {
-    if (state.inFinalPhase && firstToken) {
+    if (state.hasRankedContext && firstToken) {
       firstToken = false;
       if (statusInterval) { clearInterval(statusInterval); statusInterval = null; }
       logger.info({ conversationId: state.conversationId }, "Claude TTFT");
     }
     turnText += text;
-    if (state.inFinalPhase) callbacks.onDelta(text);
+    if (state.hasRankedContext) callbacks.onDelta(text);
   });
 
-  if (state.inFinalPhase) {
+  if (state.hasRankedContext) {
     logger.info({ conversationId: state.conversationId }, "Claude final response start");
     let progressIndex = 0;
     callbacks.onProgress(THINKING_MESSAGES[progressIndex]);
@@ -77,7 +77,7 @@ function attachStreamHandlers(
 function appendAssistantMessage(response: Anthropic.Message, state: AgentJobState): void {
   // After the final response, set a cache breakpoint so follow-up turns read
   // the full conversation (including Claude's answer) from cache.
-  if (state.inFinalPhase) {
+  if (state.hasRankedContext) {
     const content = response.content.map((block, i) => {
       if (i === response.content.length - 1 && block.type === "text") {
         return { type: "text" as const, text: block.text, cache_control: { type: "ephemeral" as const } };

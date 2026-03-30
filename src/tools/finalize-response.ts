@@ -66,7 +66,7 @@ export async function handleFinalizeResponse(
       .then(metadata => { callbacks.onAnnotations(state.prompt, query, mergeByFile(metadata)); })
       .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Metadata generation failed"); });
 
-    state.inFinalPhase = true;
+    state.hasRankedContext = true;
     callbacks.onProgress("Generating response…");
     span.setAttributes({ "input.value": JSON.stringify({ query, results_count: deduped.length }), "output.value": JSON.stringify({ top_count: top.length }) });
     return {

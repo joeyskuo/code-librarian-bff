@@ -57,11 +57,11 @@ function attachStreamHandlers(
   if (state.inFinalPhase) {
     logger.info({ conversationId: state.conversationId }, "Claude final response start");
     let statusIndex = 0;
-    callbacks.onStatus(GENERATING_STATUSES[statusIndex]);
+    callbacks.onProgress(GENERATING_STATUSES[statusIndex]);
     statusInterval = setInterval(() => {
       if (statusIndex < GENERATING_STATUSES.length - 1) {
         statusIndex++;
-        callbacks.onStatus(GENERATING_STATUSES[statusIndex]);
+        callbacks.onProgress(GENERATING_STATUSES[statusIndex]);
       }
     }, 5000);
     // DEBUG: uncomment to dump the full message payload sent to Claude for its final response.

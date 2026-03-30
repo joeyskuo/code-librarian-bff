@@ -17,7 +17,7 @@ export async function handleRunQueries(
 
     span.setAttributes({ "input.value": JSON.stringify({ queries: subQueries, repo_url }) });
 
-    callbacks.onStatus(`Searching…`);
+    callbacks.onProgress(`Searching…`);
     logger.info({ conversationId: state.conversationId, queries: subQueries }, "run_queries");
 
     const results = await Promise.all(subQueries.map(q => queryRepositoryCode(q, repo_url)));

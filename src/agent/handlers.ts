@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { routeToolCall, deduplicateResults, mergeByFile, buildFinalContext } from "../tools";
 import { AgentJobState, StreamCallbacks } from "../agent/agent";
-import { rerankWithHaiku, generateSourceMetadata } from "./rerank";
+import { rerankWithHaiku, generateAnnotations } from "./rerank";
 import { logger } from "../lib/logger";
 
 export async function handleEndTurn(
@@ -9,6 +9,7 @@ export async function handleEndTurn(
   state: AgentJobState,
   callbacks: StreamCallbacks,
 ): Promise<"continue" | "break"> {
+
   // Fallback: Claude ended without calling finalize_response but had query results.
   // Rerank and inject, then loop for one final response turn.
   if (!state.hasReranked && state.mergedResults.length > 0) {
@@ -18,12 +19,12 @@ export async function handleEndTurn(
     const query = state.enrichedQuery ?? state.prompt;
     const deduped = deduplicateResults(state.mergedResults);
     logger.warn({ conversationId: state.conversationId, total: deduped.length, query }, "finalize_response not called. falling back");
-    callbacks.onStatus("Reranking…");
+    callbacks.onProgress("Reranking…");
     const top = await rerankWithHaiku(query, deduped, state.conversationId);
 
-    callbacks.onSourcesPending();
-    state.metadataPromise = generateSourceMetadata(query, top, state.conversationId)
-      .then(metadata => { callbacks.onSources(state.prompt, query, mergeByFile(metadata)); })
+    callbacks.onAnnotationsPending();
+    state.metadataPromise = generateAnnotations(query, top, state.conversationId)
+      .then(metadata => { callbacks.onAnnotations(state.prompt, query, mergeByFile(metadata)); })
       .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Fallback metadata failed"); });
 
     state.messages.push({ role: "user", content: [
@@ -31,7 +32,7 @@ export async function handleEndTurn(
       { type: "text", text: `Query: "${query}"\n\nAnswer the user's question based on the code above.` },
     ]});
     state.inFinalPhase = true;
-    callbacks.onStatus("Generating response…");
+    callbacks.onProgress("Generating response…");
     return "continue";
   }
 

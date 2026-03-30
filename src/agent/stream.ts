@@ -15,25 +15,25 @@ export const subscribeToEmitter = (req: Request, res: Response, emitter: EventEm
   const send = (data: object) => res.write(`data: ${JSON.stringify(data)}\n\n`);
 
   const onDelta       = (text: string) => send({ type: "delta", text });
-  const onStatus      = (text: string) => send({ type: "status", text });
-  const onSources     = (originalPrompt: string, query: string, results: unknown) => 
+  const onProgress      = (text: string) => send({ type: "status", text });
+  const onAnnotations     = (originalPrompt: string, query: string, results: unknown) => 
                                           send({ type: "sources", originalPrompt, query, results });
-  const onSourcesPending  = (originalPrompt: string) => send({ type: "sources_pending", originalPrompt });
+  const onAnnotationsPending  = (originalPrompt: string) => send({ type: "sources_pending", originalPrompt });
   const onDone            = (conversationId: string) => { send({ type: "done", conversationId }); res.end(); };
   const onError           = (text: string) => { send({ type: "error", text }); res.end(); };
 
   emitter.on("delta", onDelta);
-  emitter.on("status", onStatus);
-  emitter.on("sources", onSources);
-  emitter.on("sources_pending", onSourcesPending);
+  emitter.on("status", onProgress);
+  emitter.on("sources", onAnnotations);
+  emitter.on("sources_pending", onAnnotationsPending);
   emitter.on("done", onDone);
   emitter.on("error", onError);
 
   req.on("close", () => {
     emitter.off("delta", onDelta);
-    emitter.off("status", onStatus);
-    emitter.off("sources", onSources);
-    emitter.off("sources_pending", onSourcesPending);
+    emitter.off("status", onProgress);
+    emitter.off("sources", onAnnotations);
+    emitter.off("sources_pending", onAnnotationsPending);
     emitter.off("done", onDone);
     emitter.off("error", onError);
   })

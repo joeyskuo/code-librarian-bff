@@ -20,7 +20,7 @@ export async function handlePrepareSearch(
     const { enriched_query, repo_url } = toolUse.input as { enriched_query: string; repo_url: string };
     state.enrichedQuery = enriched_query;
     span.setAttributes({ "input.value": JSON.stringify({ enriched_query, repo_url }) });
-    callbacks.onStatus("Preparing query…");
+    callbacks.onProgress("Preparing query…");
     logger.info({ conversationId: state.conversationId, enriched_query }, "prepare_search");
 
     const ownerRepo = repo_url.match(/github\.com\/([^/]+\/[^/?#]+)/)?.[1] ?? repo_url;

@@ -23,7 +23,7 @@ export async function handleEmbedRepository(
       };
     }
 
-    callbacks.onStatus("Indexing repository…");
+    callbacks.onProgress("Indexing repository…");
 
     logger.info({ conversationId: state.conversationId, tool: toolUse.name }, "Tool call");
 
@@ -32,7 +32,7 @@ export async function handleEmbedRepository(
 
     const embedResult = await embedRepository(repo_url, (path, index, total) => {
       const filename = path.split("/").pop() || path;
-      callbacks.onStatus(`Embedding ${filename}… (${index}/${total})`);
+      callbacks.onProgress(`Embedding ${filename}… (${index}/${total})`);
     });
 
     span.setAttribute("output.value", JSON.stringify(embedResult));

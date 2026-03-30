@@ -22,9 +22,9 @@ export const worker = new Worker<AgentJobData>(
     }
     const streamCallbacks: StreamCallbacks = {
       onDelta: (text) => emitter.emit("delta", text),
-      onStatus: (text) => emitter.emit("status", text),
-      onSources: (originalPrompt, query, results) => emitter.emit("sources", originalPrompt, query, results),
-      onSourcesPending: () => emitter.emit("sources_pending", job.data.prompt),
+      onProgress: (text) => emitter.emit("status", text),
+      onAnnotations: (originalPrompt, query, results) => emitter.emit("sources", originalPrompt, query, results),
+      onAnnotationsPending: () => emitter.emit("sources_pending", job.data.prompt),
     };
 
     try {

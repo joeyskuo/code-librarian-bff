@@ -90,7 +90,7 @@ export async function rerankWithHaiku(
   return top;
 }
 
-// ── Step 2: Sonnet metadata ───────────────────────────────────────────────────
+// ── Step 2: Haiku metadata ───────────────────────────────────────────────────
 // Generates relevance sentence + highlight line ranges for the pre-selected top N.
 // Runs concurrently with Claude's final streaming response.
 
@@ -133,7 +133,7 @@ const metadataTool: Anthropic.Tool = {
   },
 };
 
-export async function generateSourceMetadata(
+export async function generateAnnotations(
   query: string,
   results: QueryResult[],
   conversationId: string,

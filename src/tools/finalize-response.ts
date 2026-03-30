@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { QueryResult, RankedResult, rerankWithHaiku, generateSourceMetadata } from "../agent/rerank";
+import { QueryResult, RankedResult, rerankWithHaiku, generateAnnotations } from "../agent/rerank";
 import { logger } from "../lib/logger";
 import type { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { withSpan } from "../lib/tracing";
@@ -57,17 +57,17 @@ export async function handleFinalizeResponse(
     }
     logger.info({ conversationId: state.conversationId, total: state.mergedResults.length, deduped: deduped.length, query }, "Reranking with Haiku");
 
-    callbacks.onStatus("Reranking…");
+    callbacks.onProgress("Reranking…");
     const top = await rerankWithHaiku(query, deduped, state.conversationId);
 
     // Fire Sonnet metadata concurrently with Claude's final response
-    callbacks.onSourcesPending();
-    state.metadataPromise = generateSourceMetadata(query, top, state.conversationId)
-      .then(metadata => { callbacks.onSources(state.prompt, query, mergeByFile(metadata)); })
+    callbacks.onAnnotationsPending();
+    state.metadataPromise = generateAnnotations(query, top, state.conversationId)
+      .then(metadata => { callbacks.onAnnotations(state.prompt, query, mergeByFile(metadata)); })
       .catch(err => { logger.warn({ conversationId: state.conversationId, err: String(err) }, "Metadata generation failed"); });
 
     state.inFinalPhase = true;
-    callbacks.onStatus("Generating response…");
+    callbacks.onProgress("Generating response…");
     span.setAttributes({ "input.value": JSON.stringify({ query, results_count: deduped.length }), "output.value": JSON.stringify({ top_count: top.length }) });
     return {
       type: "tool_result" as const,

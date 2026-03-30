@@ -24,7 +24,6 @@ export const worker = new Worker<AgentJobData>(
       logger.info({ jobId: job.id }, "No emitter found. stale job from previous run, skipping");
       return;
     }
-    const agentJobData = job.data as AgentJobData;
     const streamCallbacks: StreamCallbacks = {
       onDelta: (text) => emitter.emit("delta", text),
       onStatus: (text) => emitter.emit("status", text),
@@ -33,7 +32,7 @@ export const worker = new Worker<AgentJobData>(
     }
 
     try {
-      await runAgentStream(agentJobData, streamCallbacks);
+      await runAgentStream(job.data, streamCallbacks);
       emitter.emit("done", job.data.conversationId);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

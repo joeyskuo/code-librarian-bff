@@ -1,7 +1,8 @@
 import express, { Request, Response } from 'express';
 import { logger } from "../lib/logger";
 import { EventEmitter } from "events";
-import { agentQueue, jobEmitters, createJobId } from "../infra/queue";
+import { agentQueue } from "../infra/queue";
+import { jobEmitters, createJobId } from "../agent/worker";
 import { verifyPoW } from "../auth/pow";
 import { openSseStream, subscribeToEmitter } from "../agent/stream";
 

@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getCachedToolResult, setCachedToolResult } from "../store/tool.store";
-import { getPreparedEmbeddings, markRepoPrepared, getRepoMeta, setRepoMetaField } from "../store/repo.store";
+import { getRepoEmbeddingCount, setRepoEmbeddingCount, getRepoMeta, setRepoMetaField } from "../store/repo.store";
 import {
   checkRepositoryStatus, getRepositoryFileTree, getRepositoryCodeSize,
 } from "../clients/code-librarian-client";
@@ -31,15 +31,15 @@ export async function handlePrepareSearch(
     const fileTreeCacheKey = `get_repository_file_tree:${repo_url}`;
 
     // Pre-fetch Redis state before kicking off parallel checks
-    const [preparedEmbeddings, cachedFileTree, repoMeta] = await Promise.all([
-      getPreparedEmbeddings(state.conversationId, ownerRepo),
+    const [embeddedFileCount, cachedFileTree, repoMeta] = await Promise.all([
+      getRepoEmbeddingCount(state.conversationId, ownerRepo),
       getCachedToolResult(state.conversationId, fileTreeCacheKey),
       getRepoMeta(ownerRepo),
     ]);
 
-    if (preparedEmbeddings !== null && cachedFileTree !== null) {
+    if (embeddedFileCount !== null && cachedFileTree !== null) {
       logger.info({ conversationId: state.conversationId, ownerRepo }, "prepare_search (already done)");
-      const result = JSON.stringify({ files: JSON.parse(cachedFileTree), distinct_embedded_file_count: preparedEmbeddings });
+      const result = JSON.stringify({ files: JSON.parse(cachedFileTree), distinct_embedded_file_count: embeddedFileCount });
       span.setAttribute("output.value", result);
       return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text" as const, text: result, cache_control: { type: "ephemeral" as const } }] };
     }
@@ -107,7 +107,7 @@ export async function handlePrepareSearch(
       return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: reason }), is_error: true };
     }
 
-    await markRepoPrepared(state.conversationId, ownerRepo, distinct_embedded_file_count);
+    await setRepoEmbeddingCount(state.conversationId, ownerRepo, distinct_embedded_file_count);
     const result = JSON.stringify({ files: JSON.parse(fileTreeJson), distinct_embedded_file_count });
     span.setAttribute("output.value", result);
     return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text" as const, text: result, cache_control: { type: "ephemeral" as const } }] };

@@ -24,11 +24,11 @@ export async function setRepoMetaField(ownerRepo: string, field: keyof RepoMeta,
   await pipeline.exec();
 }
 
-export async function getPreparedEmbeddings(conversationId: string, ownerRepo: string): Promise<number | null> {
-  const val = await redis.get(`conversation:${conversationId}:prepared:${ownerRepo}`);
+export async function getRepoEmbeddingCount(conversationId: string, ownerRepo: string): Promise<number | null> {
+  const val = await redis.get(`conversation:${conversationId}:repo:${ownerRepo}:embedding_count`);
   return val !== null ? parseInt(val, 10) : null;
 }
 
-export async function markRepoPrepared(conversationId: string, ownerRepo: string, embeddings: number): Promise<void> {
-  await redis.set(`conversation:${conversationId}:prepared:${ownerRepo}`, String(embeddings), "EX", SESSION_TTL_SECONDS);
+export async function setRepoEmbeddingCount(conversationId: string, ownerRepo: string, embeddings: number): Promise<void> {
+  await redis.set(`conversation:${conversationId}:repo:${ownerRepo}:embedding_count`, String(embeddings), "EX", SESSION_TTL_SECONDS);
 }

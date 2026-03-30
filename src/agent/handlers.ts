@@ -25,7 +25,7 @@ export async function handleToolUse(
   );
 
   // After run_queries, append the enriched query + instruction alongside the ranked
-  // context so data and instructions stay separate.
+  // context so data and instructions stay separate
   const finalContent: Anthropic.MessageParam["content"] = state.rankedResults.length > 0
     ? [...toolResults, { type: "text", text: `Query: "${state.enrichedQuery ?? state.prompt}"\n\nAnswer the user's question based on the code above.` }]
     : toolResults;

@@ -14,7 +14,7 @@ export async function runAgentLoop(
 ): Promise<void> {
 
   const { conversationId, prompt } = agentJobData;
-  const { onDelta, onStatus, onSources, onSourcesPending } = streamCallbacks;
+  const { onDelta } = streamCallbacks;
 
   if (await isOverBudget()) {
     logger.warn({ conversationId }, "Claude budget exceeded");
@@ -38,7 +38,8 @@ export async function runAgentLoop(
     hasReranked: false,
     metadataPromise: null,
     messages,
-    ...agentJobData
+    prompt,
+    conversationId
   };
 
   for (let turn = 1; turn <= MAX_TURNS; turn++) {

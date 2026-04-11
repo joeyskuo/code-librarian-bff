@@ -79,14 +79,18 @@ export async function handlePrepareSearch(
         ]);
       }
 
+      if (fileTreeJson === null || fileCount === undefined) {
+        throw new Error("Failed to resolve file tree or file count");
+      }
+
       logger.info({ conversationId: state.conversationId, ownerRepo, distinct_embedded_file_count: dbStatus.distinct_embedded_file_count, file_count: fileCount }, "Repo status");
 
-      if (fileCount! > FILE_COUNT_LIMIT) {
+      if (fileCount > FILE_COUNT_LIMIT) {
         const err = new Error(`Repository has ${fileCount} files, exceeding the limit of ${FILE_COUNT_LIMIT}`);
         controller.abort(err);
         throw err;
       }
-      return { fileTreeJson: fileTreeJson!, distinct_embedded_file_count: dbStatus.distinct_embedded_file_count };
+      return { fileTreeJson, distinct_embedded_file_count: dbStatus.distinct_embedded_file_count };
     };
 
     // Fetch total code size; abort if it exceeds limit

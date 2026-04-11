@@ -23,12 +23,16 @@ export async function handleEmbedRepository(
       };
     }
 
-    callbacks.onProgress("Indexing repository…");
+    const input = toolUse.input as Record<string, unknown>;
+    const repo_url = typeof input?.repo_url === "string" ? input.repo_url.trim() : "";
 
-    logger.info({ conversationId: state.conversationId, tool: toolUse.name }, "Tool call");
+    if (!repo_url) {
+      return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: "repo_url is required" }), is_error: true };
+    }
 
-    const { repo_url } = toolUse.input as { repo_url: string };
     span.setAttribute("input.value", JSON.stringify({ repo_url }));
+    logger.info({ conversationId: state.conversationId, tool: toolUse.name }, "Tool call");
+    callbacks.onProgress("Indexing repository\u2026");
 
     const embedResult = await embedRepository(repo_url, (path, index, total) => {
       const filename = path.split("/").pop() || path;

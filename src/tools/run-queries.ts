@@ -14,8 +14,15 @@ export async function handleRunQueries(
 
   return withSpan("run_queries", {}, async (span) => {
 
-    const { sub_queries, repo_url } = toolUse.input as { sub_queries: string[]; repo_url: string };
-    const subQueries = sub_queries.slice(0, 3);
+    const input = toolUse.input as Record<string, unknown>;
+    const repo_url = typeof input?.repo_url === "string" ? input.repo_url.trim() : "";
+    const rawQueries = Array.isArray(input?.sub_queries) ? input.sub_queries : [];
+    const subQueries = rawQueries.filter((q): q is string => typeof q === "string" && q.trim().length > 0).slice(0, 3);
+
+    if (!repo_url || subQueries.length === 0) {
+      return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: "repo_url and at least one sub_query are required" }), is_error: true };
+    }
+
     const query = state.enrichedQuery ?? state.prompt;
 
     span.setAttributes({ "input.value": JSON.stringify({ queries: subQueries, repo_url }) });

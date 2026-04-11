@@ -55,8 +55,9 @@ export async function handlePrepareSearch(
       return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text" as const, text: result, cache_control: { type: "ephemeral" as const } }] };
     }
 
+    const TIMEOUT_MS = 30_000;
     const controller = new AbortController();
-    const { signal } = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(TIMEOUT_MS)]);
 
     // Fetch repo status and file tree; abort if file count exceeds limit
     const checkFileCount = async (): Promise<{ fileTreeJson: string; distinct_embedded_file_count: number }> => {

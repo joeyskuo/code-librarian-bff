@@ -3,6 +3,7 @@ import { QueryResult } from "../agent/rerank";
 
 const CL_API_URL = process.env.CL_API_URL ?? "";
 const CL_API_KEY = process.env.CL_API_KEY ?? "";
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 function normalizeGitHubUrl(url: string): string {
   const match = url.match(/github\.com\/([^/]+\/[^/]+)/);
@@ -57,6 +58,7 @@ export async function queryRepositoryCode(query: string, repo_url: string): Prom
     method: "POST",
     headers: apiHeaders(),
     body: JSON.stringify({ query, repo_url: normalizeGitHubUrl(repo_url) }),
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
 
   if (!res.ok) throw new Error(`repo/query failed: ${res.status} ${res.statusText}`);
@@ -70,7 +72,8 @@ export async function checkRepositoryStatus(repo_url: string, signal?: AbortSign
 
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
 
-  const res = await fetch(url, { headers: apiHeaders(), signal });
+  const timeout = AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
+  const res = await fetch(url, { headers: apiHeaders(), signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!res.ok) throw new Error(`repo/status failed: ${res.status} ${res.statusText}`);
 
   return res.json() as Promise<RepoStatus>;
@@ -82,7 +85,8 @@ export async function getRepositoryFileTree(repo_url: string, signal?: AbortSign
 
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
 
-  const res = await fetch(url, { headers: apiHeaders(), signal });
+  const timeout = AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
+  const res = await fetch(url, { headers: apiHeaders(), signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!res.ok) throw new Error(`repo/file-tree failed: ${res.status} ${res.statusText}`);
 
   return res.json() as Promise<RepoFileTree>;
@@ -94,7 +98,8 @@ export async function getRepositoryCodeSize(repo_url: string, signal?: AbortSign
 
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
 
-  const res = await fetch(url, { headers: apiHeaders(), signal });
+  const timeout = AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
+  const res = await fetch(url, { headers: apiHeaders(), signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!res.ok) throw new Error(`repo/code-size failed: ${res.status} ${res.statusText}`);
 
   return res.json() as Promise<RepoCodeSize>;

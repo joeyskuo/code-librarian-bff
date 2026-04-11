@@ -19,15 +19,26 @@ export async function handlePrepareSearch(
 
   return withSpan("prepare_search", {}, async (span) => {
 
-    const { enriched_query, repo_url } = toolUse.input as { enriched_query: string; repo_url: string };
+    const input = toolUse.input as Record<string, unknown>;
+    const enriched_query = typeof input?.enriched_query === "string" ? input.enriched_query.trim() : "";
+    const repo_url = typeof input?.repo_url === "string" ? input.repo_url.trim() : "";
+
+    if (!enriched_query || !repo_url) {
+      return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: "enriched_query and repo_url are required" }), is_error: true };
+    }
+
+    const ownerRepoMatch = repo_url.match(/github\.com\/([^/]+\/[^/?#]+)/);
+    if (!ownerRepoMatch) {
+      return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: "repo_url must be a valid GitHub repository URL" }), is_error: true };
+    }
+    const ownerRepo = ownerRepoMatch[1];
 
     state.enrichedQuery = enriched_query;
     span.setAttributes({ "input.value": JSON.stringify({ enriched_query, repo_url }) });
 
-    callbacks.onProgress("Preparing query…");
+    callbacks.onProgress("Preparing query\u2026");
     logger.info({ conversationId: state.conversationId, enriched_query }, "prepare_search");
 
-    const ownerRepo = repo_url.match(/github\.com\/([^/]+\/[^/?#]+)/)?.[1] ?? repo_url;
     const fileTreeCacheKey = `get_repository_file_tree:${repo_url}`;
 
     // Pre-fetch Redis state before kicking off parallel checks

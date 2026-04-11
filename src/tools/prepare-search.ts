@@ -50,7 +50,7 @@ export async function handlePrepareSearch(
 
     if (embeddedFileCount !== null && cachedFileTree !== null) {
       logger.info({ conversationId: state.conversationId, ownerRepo }, "prepare_search (already done)");
-      const result = JSON.stringify({ files: JSON.parse(cachedFileTree), distinct_embedded_file_count: embeddedFileCount });
+      const result = `{"files":${cachedFileTree},"distinct_embedded_file_count":${embeddedFileCount}}`;
       span.setAttribute("output.value", result);
       return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text" as const, text: result, cache_control: { type: "ephemeral" as const } }] };
     }
@@ -124,7 +124,7 @@ export async function handlePrepareSearch(
     }
 
     await setRepoEmbeddingCount(state.conversationId, ownerRepo, distinct_embedded_file_count);
-    const result = JSON.stringify({ files: JSON.parse(fileTreeJson), distinct_embedded_file_count });
+    const result = `{"files":${fileTreeJson},"distinct_embedded_file_count":${distinct_embedded_file_count}}`;
     span.setAttribute("output.value", result);
     return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text" as const, text: result, cache_control: { type: "ephemeral" as const } }] };
   });

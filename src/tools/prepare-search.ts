@@ -116,10 +116,15 @@ export async function handlePrepareSearch(
     try {
       [{ fileTreeJson, distinct_embedded_file_count }] = await Promise.all([checkFileCount(), checkCodeSize()]);
     } catch (err) {
-      const reason = signal.aborted && signal.reason instanceof Error
-        ? signal.reason.message
-        : err instanceof Error ? err.message : String(err);
-      logger.warn({ conversationId: state.conversationId, ownerRepo, reason }, "prepare_search aborted");
+      let reason: string;
+      if (err instanceof DOMException && err.name === "TimeoutError") {
+        reason = `prepare_search timed out after ${TIMEOUT_MS / 1000}s`;
+      } else if (signal.aborted && signal.reason instanceof Error) {
+        reason = signal.reason.message;
+      } else {
+        reason = err instanceof Error ? err.message : String(err);
+      }
+      logger.warn({ conversationId: state.conversationId, ownerRepo, reason }, "prepare_search failed");
       return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: reason }), is_error: true };
     }
 

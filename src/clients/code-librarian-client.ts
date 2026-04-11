@@ -118,8 +118,9 @@ export async function embedRepository(
   });
 
   if (!res.ok) throw new Error(`repo/embed failed: ${res.status} ${res.statusText}`);
+  if (!res.body) throw new Error("repo/embed: response has no body");
 
-  const reader = res.body!.getReader();
+  const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let result: EmbedResult | null = null;
@@ -137,7 +138,12 @@ export async function embedRepository(
     for (const line of lines) {
       if (!line.trim()) continue;
 
-      const event = JSON.parse(line) as EmbedStreamEvent;
+      let event: EmbedStreamEvent;
+      try {
+        event = JSON.parse(line) as EmbedStreamEvent;
+      } catch {
+        continue;
+      }
 
       if ((event.type === "file" || event.type === "file_error") && onProgress) {
         onProgress(event.path!, event.index!, event.total!);

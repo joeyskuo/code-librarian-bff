@@ -19,6 +19,7 @@ app.use(express.json({ limit: "16kb" }));
 
 const PORT = process.env.PORT ?? 3000;
 
+app.get("/health", (_req, res) => res.json({ status: "ok" }));
 app.use("/challenge", challengeRoutes);
 app.use("/agent", agentRoutes);
 

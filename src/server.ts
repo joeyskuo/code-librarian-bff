@@ -4,6 +4,7 @@ import cors from "cors";
 import express from "express";
 import { logger } from "./lib/logger";
 import { bootstrap } from "./bootstrap";
+import { redis } from "./infra/redis";
 import agentRoutes from "./routes/agent";
 import challengeRoutes from "./routes/challenge";
 
@@ -25,5 +26,15 @@ app.use("/agent", agentRoutes);
 
 (async () => {
   await bootstrap();
-  app.listen(PORT, () => logger.info(`BFF server running on port ${PORT}`));
+  const server = app.listen(PORT, () => logger.info(`BFF server running on port ${PORT}`));
+
+  const shutdown = () => {
+    logger.info("Shutting down gracefully...");
+    server.close(() => {
+      redis.quit().finally(() => process.exit(0));
+    });
+    setTimeout(() => process.exit(1), 10_000);
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
 })();

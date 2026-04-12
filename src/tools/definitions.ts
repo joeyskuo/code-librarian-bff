@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
 
 export const prepareSearchTool: Anthropic.Tool = {
   name: "prepare_search",

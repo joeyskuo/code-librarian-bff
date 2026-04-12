@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "crypto";
+
 import { redis } from "../infra/redis";
 
 interface ChallengeResponse {

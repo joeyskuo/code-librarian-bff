@@ -1,9 +1,10 @@
-import express, { Request, Response } from 'express';
+import { Router, type Request, type Response } from "express";
+
 import { generateChallenge } from "../auth/pow";
 
-const router = express.Router();
+const router = Router();
 
-router.get('/', async (_req: Request, res: Response) => {
+router.get("/", async (_req: Request, res: Response) => {
   const challengeResponse = await generateChallenge();
   res.json(challengeResponse);
 });

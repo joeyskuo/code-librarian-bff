@@ -1,17 +1,18 @@
-import express, { Request, Response } from 'express';
-import { logger } from "../lib/logger";
 import { EventEmitter } from "events";
-import { agentQueue } from "../infra/queue";
+import { Router, type Request, type Response } from "express";
+
+import { openSseStream, subscribeToEmitter } from "../agent/stream";
 import { jobEmitters, createJobId } from "../agent/worker";
 import { verifyPoW } from "../auth/pow";
-import { openSseStream, subscribeToEmitter } from "../agent/stream";
+import { agentQueue } from "../infra/queue";
+import { logger } from "../lib/logger";
 
 interface AgentRequest {
   prompt: string;
   conversationId?: string;
 }
 
-const router = express.Router();
+const router = Router();
 
 router.post('/stream', async (req: Request, res: Response): Promise<void> => {
   const challenge = req.headers["x-pow-challenge"];

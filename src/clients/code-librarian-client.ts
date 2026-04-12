@@ -1,11 +1,12 @@
 import { propagation, context } from "@opentelemetry/api";
+
+import { type QueryResult } from "../agent/rerank";
 import { config } from "../config";
-import { QueryResult } from "../agent/rerank";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 function normalizeGitHubUrl(url: string): string {
-  const match = url.match(/github\.com\/([^/]+\/[^/]+)/);
+  const match = /github\.com\/([^/]+\/[^/]+)/.exec(url);
   if (!match?.[1]) throw new Error(`Invalid GitHub repo URL: ${JSON.stringify(url)}`);
   return `https://github.com/${match[1]}`;
 }
@@ -119,7 +120,7 @@ export async function embedRepository(
   if (!res.ok) throw new Error(`repo/embed failed: ${res.status} ${res.statusText}`);
   if (!res.body) throw new Error("repo/embed: response has no body");
 
-  const reader = res.body.getReader();
+  const reader: ReadableStreamDefaultReader<Uint8Array> = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let result: EmbedResult | null = null;

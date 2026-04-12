@@ -1,6 +1,7 @@
 import { Queue } from "bullmq";
+
+import { type AgentJobData } from "../agent/agent";
 import { config } from "../config";
-import { AgentJobData } from "../agent/agent";
 
 export const QUEUE_NAME = "agent";
 export const connection = { url: config.REDIS_URL };

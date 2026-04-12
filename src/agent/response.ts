@@ -1,11 +1,11 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { recordUsage } from "../store/budget.store";
-import { AgentJobState, StreamCallbacks } from "./agent";
-import { generateAnnotations } from "./rerank";
-import { mergeByFile } from "../tools";
-import { logger } from "../lib/logger";
+import type Anthropic from "@anthropic-ai/sdk";
+import type { MessageStream } from "@anthropic-ai/sdk/lib/MessageStream";
 
-type MessageStream = ReturnType<InstanceType<typeof Anthropic>["messages"]["stream"]>;
+import { type AgentJobState, type StreamCallbacks } from "./agent";
+import { generateAnnotations } from "./rerank";
+import { logger } from "../lib/logger";
+import { recordUsage } from "../store/budget.store";
+import { mergeByFile } from "../tools";
 
 const THINKING_MESSAGES = [
   "Reading through the code…",

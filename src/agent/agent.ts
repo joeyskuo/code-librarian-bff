@@ -1,7 +1,8 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { withSpan } from "../lib/tracing";
-import { QueryResult, RankedResult } from "./rerank";
+import type Anthropic from "@anthropic-ai/sdk";
+
 import { runAgentLoop } from "./loop";
+import { type QueryResult, type RankedResult } from "./rerank";
+import { withSpan } from "../lib/tracing";
 
 export interface AgentJobData {
   prompt: string;

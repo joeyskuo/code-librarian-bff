@@ -1,12 +1,13 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { routeToolCall } from "../tools";
-import { AgentJobState, StreamCallbacks } from "../agent/agent";
+import type Anthropic from "@anthropic-ai/sdk";
 
-export async function handleEndTurn(
+import { type AgentJobState, type StreamCallbacks } from "../agent/agent";
+import { routeToolCall } from "../tools";
+
+export function handleEndTurn(
   turnText: string,
   state: AgentJobState,
   callbacks: StreamCallbacks,
-): Promise<"continue" | "break"> {
+): "continue" | "break" {
   if (state.rankedResults.length === 0 && turnText) callbacks.onDelta(turnText);
   return "break";
 }

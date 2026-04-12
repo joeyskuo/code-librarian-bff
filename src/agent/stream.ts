@@ -1,5 +1,5 @@
-import { Request, Response } from "express";
-import { EventEmitter } from "events";
+import { type EventEmitter } from "events";
+import { type Request, type Response } from "express";
 
 // set streaming connection by sending headers
 export const openSseStream = (res: Response): void => {

@@ -1,4 +1,4 @@
-import { QueryResult, RankedResult } from "../agent/rerank";
+import { type QueryResult, type RankedResult } from "../agent/rerank";
 
 export function deduplicateResults(results: QueryResult[]): QueryResult[] {
   const seen = new Set<string>();
@@ -26,6 +26,6 @@ export function mergeByFile(results: RankedResult[]): RankedResult[] {
 }
 
 // Code sections passed to Claude as the run_queries tool result.
-export function buildFinalContext(results: QueryResult[]): Array<{ type: "text"; text: string }> {
+export function buildFinalContext(results: QueryResult[]): { type: "text"; text: string }[] {
   return results.map(r => ({ type: "text" as const, text: `### ${r.filename}\n${r.content}` }));
 }

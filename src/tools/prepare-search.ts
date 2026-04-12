@@ -1,12 +1,13 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { getCachedToolResult, setCachedToolResult } from "../store/tool.store";
-import { getRepoEmbeddingCount, setRepoEmbeddingCount, getRepoMeta, setRepoMetaField } from "../store/repo.store";
+import type Anthropic from "@anthropic-ai/sdk";
+
+import type { AgentJobState, StreamCallbacks } from "../agent/agent";
 import {
   checkRepositoryStatus, getRepositoryFileTree, getRepositoryCodeSize,
 } from "../clients/code-librarian-client";
 import { logger } from "../lib/logger";
-import type { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { withSpan } from "../lib/tracing";
+import { getRepoEmbeddingCount, setRepoEmbeddingCount, getRepoMeta, setRepoMetaField } from "../store/repo.store";
+import { getCachedToolResult, setCachedToolResult } from "../store/tool.store";
 
 const FILE_COUNT_LIMIT = 80;
 const TOTAL_BYTES_LIMIT = 400 * 1024;
@@ -27,7 +28,7 @@ export async function handlePrepareSearch(
       return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: "enriched_query and repo_url are required" }), is_error: true };
     }
 
-    const ownerRepoMatch = repo_url.match(/github\.com\/([^/]+\/[^/?#]+)/);
+    const ownerRepoMatch = /github\.com\/([^/]+\/[^/?#]+)/.exec(repo_url);
     const ownerRepo = ownerRepoMatch?.[1];
     if (!ownerRepo) {
       return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: "repo_url must be a valid GitHub repository URL" }), is_error: true };

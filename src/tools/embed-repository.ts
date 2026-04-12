@@ -1,7 +1,8 @@
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+
+import type { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { embedRepository } from "../clients/code-librarian-client";
 import { logger } from "../lib/logger";
-import type { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { withSpan } from "../lib/tracing";
 import { isEmbedOverBudget } from "../store/budget.store";
 
@@ -35,7 +36,7 @@ export async function handleEmbedRepository(
     callbacks.onProgress("Indexing repository\u2026");
 
     const embedResult = await embedRepository(repo_url, (path, index, total) => {
-      const filename = path.split("/").pop() || path;
+      const filename = path.split("/").pop() ?? path;
       callbacks.onProgress(`Embedding ${filename}… (${index}/${total})`);
     });
 

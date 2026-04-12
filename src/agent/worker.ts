@@ -1,10 +1,11 @@
 import { Worker } from "bullmq";
 import { createHash } from "crypto";
-import { EventEmitter } from "events";
-import { runAgentStream, AgentJobData, StreamCallbacks } from "./agent";
+import { type EventEmitter } from "events";
+
+import { runAgentStream, type AgentJobData, type StreamCallbacks } from "./agent";
+import { QUEUE_NAME, connection } from "../infra/queue";
 import { logger } from "../lib/logger";
 
-import { QUEUE_NAME, connection } from "../infra/queue";
 
 export const jobEmitters = new Map<string, EventEmitter>();
 

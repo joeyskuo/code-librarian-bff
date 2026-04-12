@@ -1,9 +1,10 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { AgentJobState, StreamCallbacks } from "../agent/agent";
-import { logger } from "../lib/logger";
+import type Anthropic from "@anthropic-ai/sdk";
+
+import { handleEmbedRepository } from "./embed-repository";
 import { handlePrepareSearch } from "./prepare-search";
 import { handleRunQueries } from "./run-queries";
-import { handleEmbedRepository } from "./embed-repository";
+import { type AgentJobState, type StreamCallbacks } from "../agent/agent";
+import { logger } from "../lib/logger";
 
 export { staticTools } from "./definitions";
 export { deduplicateResults, mergeByFile, buildFinalContext } from "./finalize-response";

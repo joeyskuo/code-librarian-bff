@@ -1,10 +1,11 @@
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+
+import { deduplicateResults, buildFinalContext } from "./finalize-response";
+import type { AgentJobState, StreamCallbacks } from "../agent/agent";
+import { rerankWithHaiku } from "../agent/rerank";
 import { queryRepositoryCode } from "../clients/code-librarian-client";
 import { logger } from "../lib/logger";
-import type { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { withSpan } from "../lib/tracing";
-import { rerankWithHaiku } from "../agent/rerank";
-import { deduplicateResults, buildFinalContext } from "./finalize-response";
 
 export async function handleRunQueries(
   toolUse: Anthropic.ToolUseBlock,

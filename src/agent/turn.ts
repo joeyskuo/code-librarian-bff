@@ -1,8 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
+
 import { config } from "../config";
 import { SYSTEM_PROMPT } from "../prompts/system-prompt";
 import { staticTools } from "../tools";
-import { AgentJobState, StreamCallbacks } from "./agent";
+import { type AgentJobState, type StreamCallbacks } from "./agent";
 import { handleEndTurn, handleToolUse } from "./handlers";
 import { processResponse } from "./response";
 

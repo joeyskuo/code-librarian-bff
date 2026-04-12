@@ -23,3 +23,7 @@ yarn-error.log*
 # os
 .DS_Store
 Thumbs.db
+
+claude-payload.json
+
+.vscode/file-markers.json

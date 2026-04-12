@@ -1,18 +1,17 @@
 import { propagation, context } from "@opentelemetry/api";
+import { config } from "../config";
 import { QueryResult } from "../agent/rerank";
 
-const CL_API_URL = process.env.CL_API_URL ?? "";
-const CL_API_KEY = process.env.CL_API_KEY ?? "";
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 function normalizeGitHubUrl(url: string): string {
   const match = url.match(/github\.com\/([^/]+\/[^/]+)/);
-  if (!match) throw new Error(`Invalid GitHub repo URL: ${JSON.stringify(url)}`);
+  if (!match?.[1]) throw new Error(`Invalid GitHub repo URL: ${JSON.stringify(url)}`);
   return `https://github.com/${match[1]}`;
 }
 
 function apiHeaders(): Record<string, string> {
-  const headers: Record<string, string> = { "Content-Type": "application/json", "X-API-KEY": CL_API_KEY };
+  const headers: Record<string, string> = { "Content-Type": "application/json", "X-API-KEY": config.CL_API_KEY };
   propagation.inject(context.active(), headers);
   return headers;
 }
@@ -54,7 +53,7 @@ interface EmbedStreamEvent {
 
 export async function queryRepositoryCode(query: string, repo_url: string): Promise<QueryResult[]> {
 
-  const res = await fetch(`${CL_API_URL}/repo/query`, {
+  const res = await fetch(`${config.CL_API_URL}/repo/query`, {
     method: "POST",
     headers: apiHeaders(),
     body: JSON.stringify({ query, repo_url: normalizeGitHubUrl(repo_url) }),
@@ -68,7 +67,7 @@ export async function queryRepositoryCode(query: string, repo_url: string): Prom
 
 export async function checkRepositoryStatus(repo_url: string, signal?: AbortSignal): Promise<RepoStatus> {
 
-  const url = new URL(`${CL_API_URL}/repo/status`);
+  const url = new URL(`${config.CL_API_URL}/repo/status`);
 
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
 
@@ -81,7 +80,7 @@ export async function checkRepositoryStatus(repo_url: string, signal?: AbortSign
 
 export async function getRepositoryFileTree(repo_url: string, signal?: AbortSignal): Promise<RepoFileTree> {
 
-  const url = new URL(`${CL_API_URL}/repo/file-tree`);
+  const url = new URL(`${config.CL_API_URL}/repo/file-tree`);
 
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
 
@@ -94,7 +93,7 @@ export async function getRepositoryFileTree(repo_url: string, signal?: AbortSign
 
 export async function getRepositoryCodeSize(repo_url: string, signal?: AbortSignal): Promise<RepoCodeSize> {
 
-  const url = new URL(`${CL_API_URL}/repo/code-size`);
+  const url = new URL(`${config.CL_API_URL}/repo/code-size`);
 
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
 
@@ -110,7 +109,7 @@ export async function embedRepository(
   onProgress?: (path: string, index: number, total: number) => void,
 ): Promise<EmbedResult> {
 
-  const res = await fetch(`${CL_API_URL}/repo/embed`, {
+  const res = await fetch(`${config.CL_API_URL}/repo/embed`, {
     method: "POST",
     headers: apiHeaders(),
     body: JSON.stringify({ repo_url: normalizeGitHubUrl(repo_url) }),

@@ -1,11 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { config } from "../config";
 import { SYSTEM_PROMPT } from "../prompts/system-prompt";
 import { staticTools } from "../tools";
 import { AgentJobState, StreamCallbacks } from "./agent";
 import { handleEndTurn, handleToolUse } from "./handlers";
 import { processResponse } from "./response";
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+const anthropic = new Anthropic({ apiKey: config.ANTHROPIC_API_KEY });
 
 export async function runTurn(
   state: AgentJobState,

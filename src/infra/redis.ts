@@ -1,9 +1,11 @@
 import Redis from "ioredis";
+import { config } from "../config";
+import { logger } from "../lib/logger";
 
-export const REDIS_URL = process.env.REDIS_URL ?? "redis://localhost:6379";
-
-export const redis = new Redis(REDIS_URL, {
+export const redis = new Redis(config.REDIS_URL, {
   maxRetriesPerRequest: 3,
 });
 
-redis.on("error", () => {});
+redis.on("error", (err) => {
+  logger.error({ err: err.message }, "Redis client error");
+});

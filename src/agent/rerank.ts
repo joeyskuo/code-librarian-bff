@@ -82,10 +82,12 @@ export async function rerankWithHaiku(
   }
 
   const { selected } = toolUse.input as { selected: number[] };
-  const top = selected
-    .filter(i => i >= 1 && i <= results.length)
-    .slice(0, topN)
-    .map(i => results[i - 1]);
+  const top: QueryResult[] = [];
+  for (const index of selected) {
+    if (top.length >= topN) break;
+    const entry = results[index - 1];
+    if (entry) top.push(entry);
+  }
 
   logger.info({ conversationId, selected: top.map(r => r.filename) }, "Haiku rerank selected");
   return top;

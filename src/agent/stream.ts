@@ -1,4 +1,4 @@
-import express, { Request, Response } from "express";
+import { Request, Response } from "express";
 import { EventEmitter } from "events";
 
 // set streaming connection by sending headers

@@ -12,7 +12,7 @@ const THINKING_MESSAGES = [
   "Following the data flow…",
   "Putting it together…",
   "Nearly done…",
-];
+] as const;
 
 export async function processResponse(
   stream: MessageStream,
@@ -60,11 +60,15 @@ function attachStreamHandlers(
   if (state.rankedResults.length > 0) {
     logger.info({ conversationId: state.conversationId }, "Claude final response start");
     let progressIndex = 0;
-    callbacks.onProgress(THINKING_MESSAGES[progressIndex]);
+    const emitProgress = (index: number): void => {
+      const message = THINKING_MESSAGES[index];
+      if (message) callbacks.onProgress(message);
+    };
+    emitProgress(progressIndex);
     statusInterval = setInterval(() => {
       if (progressIndex < THINKING_MESSAGES.length - 1) {
         progressIndex++;
-        callbacks.onProgress(THINKING_MESSAGES[progressIndex]);
+        emitProgress(progressIndex);
       }
     }, 5000);
     // DEBUG: uncomment to dump the full message payload sent to Claude for its final response.

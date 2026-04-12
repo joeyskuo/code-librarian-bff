@@ -1,7 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { routeToolCall } from "../tools";
 import { AgentJobState, StreamCallbacks } from "../agent/agent";
-import { logger } from "../lib/logger";
 
 export async function handleEndTurn(
   turnText: string,

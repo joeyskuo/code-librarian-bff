@@ -28,10 +28,10 @@ export async function handlePrepareSearch(
     }
 
     const ownerRepoMatch = repo_url.match(/github\.com\/([^/]+\/[^/?#]+)/);
-    if (!ownerRepoMatch) {
+    const ownerRepo = ownerRepoMatch?.[1];
+    if (!ownerRepo) {
       return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: "repo_url must be a valid GitHub repository URL" }), is_error: true };
     }
-    const ownerRepo = ownerRepoMatch[1];
 
     state.enrichedQuery = enriched_query;
     span.setAttributes({ "input.value": JSON.stringify({ enriched_query, repo_url }) });

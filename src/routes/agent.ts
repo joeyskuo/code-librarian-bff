@@ -13,43 +13,40 @@ interface AgentRequest {
 
 const router = express.Router();
 
-router.post('/stream', async (req: Request, res: Response) => {
-  // check proof of work from headers
-  const challenge = req.headers["x-pow-challenge"] as string | undefined;
-  const nonce = req.headers["x-pow-nonce"] as string | undefined;
+router.post('/stream', async (req: Request, res: Response): Promise<void> => {
+  const challenge = req.headers["x-pow-challenge"];
+  const nonce = req.headers["x-pow-nonce"];
 
-  if (!challenge || !nonce || !await verifyPoW(challenge, nonce)) {
-    return res.status(401).json({ error: "Invalid or missing proof of work" });
+  if (typeof challenge !== "string" || typeof nonce !== "string" || !(await verifyPoW(challenge, nonce))) {
+    res.status(401).json({ error: "Invalid or missing proof of work" });
+    return;
   }
 
-  // chat interface primary input
   const { prompt, conversationId } = req.body as AgentRequest;
 
   if (!prompt) {
-    return res.status(400).json({ error: "Missing required field: prompt"});
+    res.status(400).json({ error: "Missing required field: prompt" });
+    return;
   }
 
-  // continue current conversationId or create new if None
-  // create new jobId from hashed conversationId and prompt
   const resolvedConversationId = conversationId ?? crypto.randomUUID();
   const jobId = createJobId(resolvedConversationId, prompt);
-  const isDuplicate = jobEmitters.has(jobId);
+  const existing = jobEmitters.get(jobId);
 
-  logger.info({ conversationId: resolvedConversationId, jobId, duplicate: isDuplicate }, "Request");
+  logger.info({ conversationId: resolvedConversationId, jobId, duplicate: existing !== undefined }, "Request");
 
   openSseStream(res);
 
   let emitter: EventEmitter;
-
-  if (!isDuplicate) {
+  if (existing) {
+    emitter = existing;
+  } else {
     emitter = new EventEmitter();
     jobEmitters.set(jobId, emitter);
     await agentQueue.add("run", { prompt, conversationId: resolvedConversationId }, { jobId });
-  } else {
-    emitter = jobEmitters.get(jobId)!;
   }
 
   subscribeToEmitter(req, res, emitter);
-})
+});
 
 export default router;

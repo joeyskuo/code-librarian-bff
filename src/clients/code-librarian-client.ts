@@ -1,6 +1,7 @@
 import { propagation, context } from "@opentelemetry/api";
+import { z } from "zod";
 
-import { type QueryResult } from "../agent/rerank";
+import { type QueryResult, QueryResultSchema } from "../agent/rerank";
 import { config } from "../config";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -17,40 +18,57 @@ function apiHeaders(): Record<string, string> {
   return headers;
 }
 
-export interface RepoStatus {
-  repo: string;
-  distinct_embedded_file_count: number;
-}
+const RepoStatusSchema = z.object({
+  repo: z.string(),
+  distinct_embedded_file_count: z.number().int().nonnegative(),
+});
 
-export interface RepoFileTree {
-  repo: string;
-  truncated: boolean;
-  files: string[];
-}
+const RepoFileTreeSchema = z.object({
+  repo: z.string(),
+  truncated: z.boolean(),
+  files: z.array(z.string()),
+});
 
-export interface RepoCodeSize {
-  repo: string;
-  file_count: number;
-  total_bytes: number;
-}
+const RepoCodeSizeSchema = z.object({
+  repo: z.string(),
+  file_count: z.number().int().nonnegative(),
+  total_bytes: z.number().int().nonnegative(),
+});
 
-export interface EmbedResult {
-  repo: string;
-  status: string;
-  files: number;
-  failed: number;
-}
+const EmbedResultSchema = z.object({
+  repo: z.string(),
+  status: z.string(),
+  files: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+});
 
-interface EmbedStreamEvent {
-  type: string;
-  path?: string;
-  index?: number;
-  total?: number;
-  repo?: string;
-  status?: string;
-  files?: number;
-  failed?: number;
-}
+const QueryResultsSchema = z.array(QueryResultSchema);
+
+const FileEventSchema = z.object({
+  type: z.literal("file"),
+  path: z.string(),
+  index: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
+const FileErrorEventSchema = z.object({
+  type: z.literal("file_error"),
+  path: z.string(),
+  index: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
+const DoneEventSchema = z.object({
+  type: z.literal("done"),
+  repo: z.string(),
+  status: z.string(),
+  files: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative().optional(),
+});
+const EmbedStreamEventSchema = z.discriminatedUnion("type", [FileEventSchema, FileErrorEventSchema, DoneEventSchema]);
+
+export type RepoStatus = z.infer<typeof RepoStatusSchema>;
+export type RepoFileTree = z.infer<typeof RepoFileTreeSchema>;
+export type RepoCodeSize = z.infer<typeof RepoCodeSizeSchema>;
+export type EmbedResult = z.infer<typeof EmbedResultSchema>;
 
 export async function queryRepositoryCode(query: string, repo_url: string): Promise<QueryResult[]> {
   const res = await fetch(`${config.CL_API_URL}/repo/query`, {
@@ -62,7 +80,7 @@ export async function queryRepositoryCode(query: string, repo_url: string): Prom
 
   if (!res.ok) throw new Error(`repo/query failed: ${res.status} ${res.statusText}`);
 
-  return res.json() as Promise<QueryResult[]>;
+  return QueryResultsSchema.parse(await res.json());
 }
 
 export async function checkRepositoryStatus(repo_url: string, signal?: AbortSignal): Promise<RepoStatus> {
@@ -77,7 +95,7 @@ export async function checkRepositoryStatus(repo_url: string, signal?: AbortSign
   });
   if (!res.ok) throw new Error(`repo/status failed: ${res.status} ${res.statusText}`);
 
-  return res.json() as Promise<RepoStatus>;
+  return RepoStatusSchema.parse(await res.json());
 }
 
 export async function getRepositoryFileTree(repo_url: string, signal?: AbortSignal): Promise<RepoFileTree> {
@@ -92,7 +110,7 @@ export async function getRepositoryFileTree(repo_url: string, signal?: AbortSign
   });
   if (!res.ok) throw new Error(`repo/file-tree failed: ${res.status} ${res.statusText}`);
 
-  return res.json() as Promise<RepoFileTree>;
+  return RepoFileTreeSchema.parse(await res.json());
 }
 
 export async function getRepositoryCodeSize(repo_url: string, signal?: AbortSignal): Promise<RepoCodeSize> {
@@ -107,7 +125,7 @@ export async function getRepositoryCodeSize(repo_url: string, signal?: AbortSign
   });
   if (!res.ok) throw new Error(`repo/code-size failed: ${res.status} ${res.statusText}`);
 
-  return res.json() as Promise<RepoCodeSize>;
+  return RepoCodeSizeSchema.parse(await res.json());
 }
 
 export async function embedRepository(
@@ -141,17 +159,25 @@ export async function embedRepository(
     for (const line of lines) {
       if (!line.trim()) continue;
 
-      let event: EmbedStreamEvent;
+      let parsed: unknown;
       try {
-        event = JSON.parse(line) as EmbedStreamEvent;
+        parsed = JSON.parse(line);
       } catch {
         continue;
       }
 
-      if ((event.type === "file" || event.type === "file_error") && onProgress) {
-        onProgress(event.path!, event.index!, event.total!);
-      } else if (event.type === "done") {
-        result = { repo: event.repo!, status: event.status!, files: event.files!, failed: event.failed ?? 0 };
+      const event = EmbedStreamEventSchema.safeParse(parsed);
+      if (!event.success) continue;
+
+      if (event.data.type === "file" || event.data.type === "file_error") {
+        if (onProgress) onProgress(event.data.path, event.data.index, event.data.total);
+      } else {
+        result = EmbedResultSchema.parse({
+          repo: event.data.repo,
+          status: event.data.status,
+          files: event.data.files,
+          failed: event.data.failed ?? 0,
+        });
       }
     }
   }

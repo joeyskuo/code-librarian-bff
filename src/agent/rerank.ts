@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
 
 import { config } from "../config";
 import { logger } from "../lib/logger";
@@ -6,31 +7,35 @@ import { recordUsage } from "../store/budget.store";
 
 const anthropic = new Anthropic({ apiKey: config.ANTHROPIC_API_KEY });
 
-export interface QueryResult {
-  filename: string;
-  file_path: string;
-  file_url: string;
-  content: string;
-  similarity: number;
-  start_line: number;
-  end_line: number;
-}
+export const QueryResultSchema = z.object({
+  filename: z.string(),
+  file_path: z.string(),
+  file_url: z.string(),
+  content: z.string(),
+  similarity: z.number(),
+  start_line: z.number().int(),
+  end_line: z.number().int(),
+});
 
-export interface Highlight {
-  start_line: number;
-  end_line: number;
-  description: string;
-}
+export const HighlightSchema = z.object({
+  start_line: z.number().int(),
+  end_line: z.number().int(),
+  description: z.string(),
+});
 
-export interface RankedResult {
-  filename: string;
-  file_path: string;
-  file_url: string;
-  start_line: number;
-  end_line: number;
-  relevance: string;
-  highlights: Highlight[];
-}
+export const RankedResultSchema = z.object({
+  filename: z.string(),
+  file_path: z.string(),
+  file_url: z.string(),
+  start_line: z.number().int(),
+  end_line: z.number().int(),
+  relevance: z.string(),
+  highlights: z.array(HighlightSchema),
+});
+
+export type QueryResult = z.infer<typeof QueryResultSchema>;
+export type Highlight = z.infer<typeof HighlightSchema>;
+export type RankedResult = z.infer<typeof RankedResultSchema>;
 
 // ── Step 1: Haiku rerank ──────────────────────────────────────────────────────
 // Selects the top N most relevant entries from the full deduped result set.

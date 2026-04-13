@@ -1,5 +1,6 @@
 import { EventEmitter } from "events";
 import { Router, type Request, type Response } from "express";
+import { z } from "zod";
 
 import { openSseStream, subscribeToEmitter } from "../agent/stream";
 import { jobEmitters, createJobId } from "../agent/worker";
@@ -7,10 +8,10 @@ import { verifyPoW } from "../auth/pow";
 import { agentQueue } from "../infra/queue";
 import { logger } from "../lib/logger";
 
-interface AgentRequest {
-  prompt: string;
-  conversationId?: string;
-}
+const AgentRequestSchema = z.object({
+  prompt: z.string().trim().min(1, "prompt is required").max(4000, "prompt is too long"),
+  conversationId: z.string().uuid().optional(),
+});
 
 const router = Router();
 
@@ -23,12 +24,12 @@ router.post("/stream", async (req: Request, res: Response): Promise<void> => {
     return;
   }
 
-  const { prompt, conversationId } = req.body as AgentRequest;
-
-  if (!prompt) {
-    res.status(400).json({ error: "Missing required field: prompt" });
+  const parsed = AgentRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid request body", issues: parsed.error.issues });
     return;
   }
+  const { prompt, conversationId } = parsed.data;
 
   const resolvedConversationId = conversationId ?? crypto.randomUUID();
   const jobId = createJobId(resolvedConversationId, prompt);

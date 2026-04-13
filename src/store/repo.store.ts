@@ -29,6 +29,15 @@ export async function getRepoEmbeddingCount(conversationId: string, ownerRepo: s
   return val !== null ? parseInt(val, 10) : null;
 }
 
-export async function setRepoEmbeddingCount(conversationId: string, ownerRepo: string, embeddings: number): Promise<void> {
-  await redis.set(`conversation:${conversationId}:repo:${ownerRepo}:embedding_count`, String(embeddings), "EX", SESSION_TTL_SECONDS);
+export async function setRepoEmbeddingCount(
+  conversationId: string,
+  ownerRepo: string,
+  embeddings: number,
+): Promise<void> {
+  await redis.set(
+    `conversation:${conversationId}:repo:${ownerRepo}:embedding_count`,
+    String(embeddings),
+    "EX",
+    SESSION_TTL_SECONDS,
+  );
 }

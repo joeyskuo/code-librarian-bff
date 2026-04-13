@@ -1,6 +1,5 @@
 import { trace, context, SpanStatusCode, type Span } from "@opentelemetry/api";
 
-
 const tracer = trace.getTracer("code-librarian-bff");
 
 export async function withSpan<T>(
@@ -8,12 +7,10 @@ export async function withSpan<T>(
   attributes: Record<string, string>,
   fn: (span: Span) => Promise<T>,
 ): Promise<T> {
-
   const span = tracer.startSpan(name, { attributes });
   const ctx = trace.setSpan(context.active(), span);
 
   return context.with(ctx, async () => {
-  
     try {
       return await fn(span);
     } catch (err) {
@@ -23,6 +20,5 @@ export async function withSpan<T>(
     } finally {
       span.end();
     }
-
   });
 }

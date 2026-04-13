@@ -6,7 +6,6 @@ import { runAgentStream, type AgentJobData, type StreamCallbacks } from "./agent
 import { QUEUE_NAME, connection } from "../infra/queue";
 import { logger } from "../lib/logger";
 
-
 export const jobEmitters = new Map<string, EventEmitter>();
 
 export function createJobId(conversationId: string, prompt: string): string {
@@ -38,5 +37,12 @@ export const worker = new Worker<AgentJobData>(
       jobEmitters.delete(job.id!);
     }
   },
-  { connection, concurrency: 10, lockDuration: 300000, lockRenewTime: 60000, removeOnComplete: { count: 100 }, removeOnFail: { count: 50 } },
+  {
+    connection,
+    concurrency: 10,
+    lockDuration: 300000,
+    lockRenewTime: 60000,
+    removeOnComplete: { count: 100 },
+    removeOnFail: { count: 50 },
+  },
 );

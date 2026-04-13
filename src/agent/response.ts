@@ -27,8 +27,10 @@ export async function processResponse(
     stream.finalMessage().finally(clearStatusInterval),
     state.rankedResults.length > 0
       ? generateAnnotations(query, state.rankedResults, state.conversationId)
-          .then(annotation => callbacks.onAnnotations(state.prompt, query, mergeByFile(annotation)))
-          .catch(err => logger.warn({ conversationId: state.conversationId, err: String(err) }, "Annotation generation failed"))
+          .then((annotation) => callbacks.onAnnotations(state.prompt, query, mergeByFile(annotation)))
+          .catch((err) =>
+            logger.warn({ conversationId: state.conversationId, err: String(err) }, "Annotation generation failed"),
+          )
       : Promise.resolve(),
   ]);
 
@@ -50,7 +52,10 @@ function attachStreamHandlers(
   stream.on("text", (text: string) => {
     if (state.rankedResults.length > 0 && firstToken) {
       firstToken = false;
-      if (statusInterval) { clearInterval(statusInterval); statusInterval = null; }
+      if (statusInterval) {
+        clearInterval(statusInterval);
+        statusInterval = null;
+      }
       logger.info({ conversationId: state.conversationId }, "Claude TTFT");
     }
     turnText += text;
@@ -77,7 +82,12 @@ function attachStreamHandlers(
 
   return {
     getTurnText: () => turnText,
-    clearStatusInterval: () => { if (statusInterval) { clearInterval(statusInterval); statusInterval = null; } },
+    clearStatusInterval: () => {
+      if (statusInterval) {
+        clearInterval(statusInterval);
+        statusInterval = null;
+      }
+    },
   };
 }
 
@@ -99,6 +109,23 @@ function appendAssistantMessage(response: Anthropic.Message, state: AgentJobStat
 
 async function logUsage(response: Anthropic.Message, conversationId: string, turn: number): Promise<void> {
   const { input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens } = response.usage;
-  await recordUsage(conversationId, input_tokens, output_tokens, cache_creation_input_tokens ?? 0, cache_read_input_tokens ?? 0);
-  logger.info({ conversationId, turn, input_tokens, output_tokens, cache_read: cache_read_input_tokens ?? 0, cache_write: cache_creation_input_tokens ?? 0, stop_reason: response.stop_reason }, "Claude response");
+  await recordUsage(
+    conversationId,
+    input_tokens,
+    output_tokens,
+    cache_creation_input_tokens ?? 0,
+    cache_read_input_tokens ?? 0,
+  );
+  logger.info(
+    {
+      conversationId,
+      turn,
+      input_tokens,
+      output_tokens,
+      cache_read: cache_read_input_tokens ?? 0,
+      cache_write: cache_creation_input_tokens ?? 0,
+      stop_reason: response.stop_reason,
+    },
+    "Claude response",
+  );
 }

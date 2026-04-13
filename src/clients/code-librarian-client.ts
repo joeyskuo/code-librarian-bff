@@ -53,7 +53,6 @@ interface EmbedStreamEvent {
 }
 
 export async function queryRepositoryCode(query: string, repo_url: string): Promise<QueryResult[]> {
-
   const res = await fetch(`${config.CL_API_URL}/repo/query`, {
     method: "POST",
     headers: apiHeaders(),
@@ -67,39 +66,45 @@ export async function queryRepositoryCode(query: string, repo_url: string): Prom
 }
 
 export async function checkRepositoryStatus(repo_url: string, signal?: AbortSignal): Promise<RepoStatus> {
-
   const url = new URL(`${config.CL_API_URL}/repo/status`);
 
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
 
   const timeout = AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
-  const res = await fetch(url, { headers: apiHeaders(), signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  const res = await fetch(url, {
+    headers: apiHeaders(),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
   if (!res.ok) throw new Error(`repo/status failed: ${res.status} ${res.statusText}`);
 
   return res.json() as Promise<RepoStatus>;
 }
 
 export async function getRepositoryFileTree(repo_url: string, signal?: AbortSignal): Promise<RepoFileTree> {
-
   const url = new URL(`${config.CL_API_URL}/repo/file-tree`);
 
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
 
   const timeout = AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
-  const res = await fetch(url, { headers: apiHeaders(), signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  const res = await fetch(url, {
+    headers: apiHeaders(),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
   if (!res.ok) throw new Error(`repo/file-tree failed: ${res.status} ${res.statusText}`);
 
   return res.json() as Promise<RepoFileTree>;
 }
 
 export async function getRepositoryCodeSize(repo_url: string, signal?: AbortSignal): Promise<RepoCodeSize> {
-
   const url = new URL(`${config.CL_API_URL}/repo/code-size`);
 
   url.searchParams.set("repo_url", normalizeGitHubUrl(repo_url));
 
   const timeout = AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
-  const res = await fetch(url, { headers: apiHeaders(), signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  const res = await fetch(url, {
+    headers: apiHeaders(),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
   if (!res.ok) throw new Error(`repo/code-size failed: ${res.status} ${res.statusText}`);
 
   return res.json() as Promise<RepoCodeSize>;
@@ -109,7 +114,6 @@ export async function embedRepository(
   repo_url: string,
   onProgress?: (path: string, index: number, total: number) => void,
 ): Promise<EmbedResult> {
-
   const res = await fetch(`${config.CL_API_URL}/repo/embed`, {
     method: "POST",
     headers: apiHeaders(),
@@ -126,7 +130,6 @@ export async function embedRepository(
   let result: EmbedResult | null = null;
 
   while (true) {
-
     const { done, value } = await reader.read();
 
     if (done) break;

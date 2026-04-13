@@ -6,15 +6,12 @@ import { logger } from "../lib/logger";
 import { withSpan } from "../lib/tracing";
 import { isEmbedOverBudget } from "../store/budget.store";
 
-
 export async function handleEmbedRepository(
   toolUse: Anthropic.ToolUseBlock,
   state: AgentJobState,
   callbacks: StreamCallbacks,
 ): Promise<Anthropic.ToolResultBlockParam> {
-
   return withSpan("embed_repository", {}, async (span) => {
-
     if (await isEmbedOverBudget()) {
       logger.warn({ conversationId: state.conversationId }, "Embed budget exceeded");
       return {
@@ -28,7 +25,12 @@ export async function handleEmbedRepository(
     const repo_url = typeof input?.repo_url === "string" ? input.repo_url.trim() : "";
 
     if (!repo_url) {
-      return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: "repo_url is required" }), is_error: true };
+      return {
+        type: "tool_result" as const,
+        tool_use_id: toolUse.id,
+        content: JSON.stringify({ error: "repo_url is required" }),
+        is_error: true,
+      };
     }
 
     span.setAttribute("input.value", JSON.stringify({ repo_url }));

@@ -4,7 +4,7 @@ import { redis } from "../infra/redis";
 const INPUT_COST_PER_M = 3.0;
 const OUTPUT_COST_PER_M = 15.0;
 const CACHE_WRITE_COST_PER_M = 3.75;
-const CACHE_READ_COST_PER_M = 0.30;
+const CACHE_READ_COST_PER_M = 0.3;
 
 const WEEKLY_BUDGET_KEY = "usage:weekly_cost";
 const WEEKLY_BUDGET_USD = 5.0;
@@ -12,7 +12,7 @@ const WEEKLY_BUDGET_USD = 5.0;
 const EMBED_WEEKLY_BUDGET_KEY = "usage:weekly_embed_cost";
 const EMBED_WEEKLY_BUDGET_USD = 5.0;
 
-const CONVERSATION_BUDGET_USD = 0.50;
+const CONVERSATION_BUDGET_USD = 0.5;
 const SESSION_TTL_SECONDS = 60 * 60 * 2; // 2 hours
 
 function secondsUntilNextMonday(): number {

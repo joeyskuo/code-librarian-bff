@@ -19,12 +19,12 @@ export interface AgentJobState extends AgentJobData {
   enrichedQuery: string | undefined;
   rankedResults: QueryResult[];
   messages: Anthropic.MessageParam[];
-};
+}
 
 export async function runAgentStream(agentJobData: AgentJobData, streamCallbacks: StreamCallbacks): Promise<void> {
-
-  await withSpan( "agent", 
-                  { "langfuse.session.id": agentJobData.conversationId, "input.value": agentJobData.prompt },
-                  () => runAgentLoop(agentJobData, streamCallbacks)
+  await withSpan(
+    "agent",
+    { "langfuse.session.id": agentJobData.conversationId, "input.value": agentJobData.prompt },
+    () => runAgentLoop(agentJobData, streamCallbacks),
   );
 }

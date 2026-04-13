@@ -11,7 +11,7 @@ export const POW_DIFFICULTY = 16; // leading zero bits required
 const CHALLENGE_TTL_SECONDS = 300; // 5 minutes
 
 export async function generateChallenge(): Promise<ChallengeResponse> {
-  const challenge =  randomBytes(16).toString("hex");
+  const challenge = randomBytes(16).toString("hex");
   await redis.set(`pow:${challenge}`, "1", "EX", CHALLENGE_TTL_SECONDS);
   return { challenge, difficulty: POW_DIFFICULTY };
 }
@@ -26,7 +26,10 @@ export async function consumeChallenge(challenge: string): Promise<boolean> {
 function countLeadingZeroBits(hash: Buffer): number {
   let count = 0;
   for (const byte of hash) {
-    if (byte === 0) { count += 8; continue; }
+    if (byte === 0) {
+      count += 8;
+      continue;
+    }
     count += Math.clz32(byte) - 24;
     break;
   }

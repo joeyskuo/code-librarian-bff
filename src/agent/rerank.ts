@@ -90,7 +90,7 @@ export async function rerankWithHaiku(
     if (entry) top.push(entry);
   }
 
-  logger.info({ conversationId, selected: top.map(r => r.filename) }, "Haiku rerank selected");
+  logger.info({ conversationId, selected: top.map((r) => r.filename) }, "Haiku rerank selected");
   return top;
 }
 
@@ -109,21 +109,27 @@ const metadataTool: Anthropic.Tool = {
         items: {
           type: "object",
           properties: {
-            filename:   { type: "string" },
-            file_path:  { type: "string" },
-            file_url:   { type: "string" },
+            filename: { type: "string" },
+            file_path: { type: "string" },
+            file_url: { type: "string" },
             start_line: { type: "integer" },
-            end_line:   { type: "integer" },
-            relevance:  { type: "string", description: "One sentence describing what this file does, framed around the query" },
+            end_line: { type: "integer" },
+            relevance: {
+              type: "string",
+              description: "One sentence describing what this file does, framed around the query",
+            },
             highlights: {
               type: "array",
               description: "Specific line ranges within this chunk that are most relevant",
               items: {
                 type: "object",
                 properties: {
-                  start_line:  { type: "integer", description: "Absolute start line in the file" },
-                  end_line:    { type: "integer", description: "Absolute end line in the file" },
-                  description: { type: "string",  description: "One sentence describing what these specific lines do, framed around the query" },
+                  start_line: { type: "integer", description: "Absolute start line in the file" },
+                  end_line: { type: "integer", description: "Absolute end line in the file" },
+                  description: {
+                    type: "string",
+                    description: "One sentence describing what these specific lines do, framed around the query",
+                  },
                 },
                 required: ["start_line", "end_line", "description"],
               },
@@ -144,7 +150,10 @@ export async function generateAnnotations(
 ): Promise<RankedResult[]> {
   logger.info({ conversationId, query }, "Haiku annotations start");
   const resultsText = results
-    .map((r, i) => `[${i + 1}] ${r.filename} (${r.file_path}) url=${r.file_url} lines ${r.start_line}-${r.end_line}\n${r.content}`)
+    .map(
+      (r, i) =>
+        `[${i + 1}] ${r.filename} (${r.file_path}) url=${r.file_url} lines ${r.start_line}-${r.end_line}\n${r.content}`,
+    )
     .join("\n\n---\n\n");
 
   const response = await anthropic.messages.create({
@@ -173,8 +182,8 @@ export async function generateAnnotations(
   const { results: annotations } = toolUse.input as { results: RankedResult[] };
 
   // Haiku doesn't receive file_url/file_path in the prompt, so merge them from the source results
-  const sourceByPath = new Map(results.map(r => [r.file_path, r]));
-  const merged = annotations.map(a => {
+  const sourceByPath = new Map(results.map((r) => [r.file_path, r]));
+  const merged = annotations.map((a) => {
     const source = sourceByPath.get(a.file_path);
     return source ? { ...a, file_url: source.file_url } : a;
   });

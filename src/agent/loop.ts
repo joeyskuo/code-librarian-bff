@@ -9,11 +9,7 @@ const MAX_TURNS = 10;
 export const BUDGET_EXCEEDED_MESSAGE =
   "I'm sorry, the weekly usage limit has been reached. Please try again on Monday.";
 
-export async function runAgentLoop(
-  agentJobData: AgentJobData,
-  streamCallbacks: StreamCallbacks
-): Promise<void> {
-
+export async function runAgentLoop(agentJobData: AgentJobData, streamCallbacks: StreamCallbacks): Promise<void> {
   const { conversationId, prompt } = agentJobData;
   const { onDelta } = streamCallbacks;
 
@@ -36,7 +32,7 @@ export async function runAgentLoop(
     rankedResults: [],
     messages,
     prompt,
-    conversationId
+    conversationId,
   };
 
   for (let turn = 1; turn <= MAX_TURNS; turn++) {

@@ -14,9 +14,7 @@ export async function routeToolCall(
   state: AgentJobState,
   callbacks: StreamCallbacks,
 ): Promise<Anthropic.ToolResultBlockParam> {
-
   switch (toolUse.name) {
-
     case "embed_repository":
       return handleEmbedRepository(toolUse, state, callbacks);
 
@@ -28,5 +26,9 @@ export async function routeToolCall(
   }
 
   logger.warn({ conversationId: state.conversationId, tool: toolUse.name }, "Unknown tool");
-  return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: `Unknown tool: ${toolUse.name}` }) };
+  return {
+    type: "tool_result" as const,
+    tool_use_id: toolUse.id,
+    content: JSON.stringify({ error: `Unknown tool: ${toolUse.name}` }),
+  };
 }

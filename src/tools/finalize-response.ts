@@ -2,7 +2,7 @@ import { type QueryResult, type RankedResult } from "../agent/rerank";
 
 export function deduplicateResults(results: QueryResult[]): QueryResult[] {
   const seen = new Set<string>();
-  return results.filter(r => {
+  return results.filter((r) => {
     const key = `${r.file_path}:${r.start_line}:${r.end_line}`;
     if (seen.has(key)) return false;
     seen.add(key);
@@ -27,5 +27,5 @@ export function mergeByFile(results: RankedResult[]): RankedResult[] {
 
 // Code sections passed to Claude as the run_queries tool result.
 export function buildFinalContext(results: QueryResult[]): { type: "text"; text: string }[] {
-  return results.map(r => ({ type: "text" as const, text: `### ${r.filename}\n${r.content}` }));
+  return results.map((r) => ({ type: "text" as const, text: `### ${r.filename}\n${r.content}` }));
 }

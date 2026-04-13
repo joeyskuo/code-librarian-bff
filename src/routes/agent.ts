@@ -14,7 +14,7 @@ interface AgentRequest {
 
 const router = Router();
 
-router.post('/stream', async (req: Request, res: Response): Promise<void> => {
+router.post("/stream", async (req: Request, res: Response): Promise<void> => {
   const challenge = req.headers["x-pow-challenge"];
   const nonce = req.headers["x-pow-nonce"];
 

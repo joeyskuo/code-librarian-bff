@@ -67,8 +67,4 @@ export const embedRepositoryTool: Anthropic.Tool = {
   },
 };
 
-export const staticTools: Anthropic.Tool[] = [
-  runQueriesTool,
-  embedRepositoryTool,
-  prepareSearchTool,
-];
+export const staticTools: Anthropic.Tool[] = [runQueriesTool, embedRepositoryTool, prepareSearchTool];

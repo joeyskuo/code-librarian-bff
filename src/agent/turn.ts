@@ -28,6 +28,9 @@ export async function runTurn(
   const { response, turnText } = await processResponse(stream, state, callbacks, turn);
 
   if (response.stop_reason === "end_turn") return handleEndTurn(turnText, state, callbacks);
-  if (response.stop_reason === "tool_use") { await handleToolUse(response, state, callbacks); return "continue"; }
+  if (response.stop_reason === "tool_use") {
+    await handleToolUse(response, state, callbacks);
+    return "continue";
+  }
   return "break";
 }

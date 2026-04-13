@@ -1,9 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 
 import type { AgentJobState, StreamCallbacks } from "../agent/agent";
-import {
-  checkRepositoryStatus, getRepositoryFileTree, getRepositoryCodeSize,
-} from "../clients/code-librarian-client";
+import { checkRepositoryStatus, getRepositoryFileTree, getRepositoryCodeSize } from "../clients/code-librarian-client";
 import { logger } from "../lib/logger";
 import { withSpan } from "../lib/tracing";
 import { getRepoEmbeddingCount, setRepoEmbeddingCount, getRepoMeta, setRepoMetaField } from "../store/repo.store";
@@ -17,21 +15,29 @@ export async function handlePrepareSearch(
   state: AgentJobState,
   callbacks: StreamCallbacks,
 ): Promise<Anthropic.ToolResultBlockParam> {
-
   return withSpan("prepare_search", {}, async (span) => {
-
     const input = toolUse.input as Record<string, unknown>;
     const enriched_query = typeof input?.enriched_query === "string" ? input.enriched_query.trim() : "";
     const repo_url = typeof input?.repo_url === "string" ? input.repo_url.trim() : "";
 
     if (!enriched_query || !repo_url) {
-      return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: "enriched_query and repo_url are required" }), is_error: true };
+      return {
+        type: "tool_result" as const,
+        tool_use_id: toolUse.id,
+        content: JSON.stringify({ error: "enriched_query and repo_url are required" }),
+        is_error: true,
+      };
     }
 
     const ownerRepoMatch = /github\.com\/([^/]+\/[^/?#]+)/.exec(repo_url);
     const ownerRepo = ownerRepoMatch?.[1];
     if (!ownerRepo) {
-      return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: "repo_url must be a valid GitHub repository URL" }), is_error: true };
+      return {
+        type: "tool_result" as const,
+        tool_use_id: toolUse.id,
+        content: JSON.stringify({ error: "repo_url must be a valid GitHub repository URL" }),
+        is_error: true,
+      };
     }
 
     state.enrichedQuery = enriched_query;
@@ -53,7 +59,11 @@ export async function handlePrepareSearch(
       logger.info({ conversationId: state.conversationId, ownerRepo }, "prepare_search (already done)");
       const result = `{"files":${cachedFileTree},"distinct_embedded_file_count":${embeddedFileCount}}`;
       span.setAttribute("output.value", result);
-      return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text" as const, text: result, cache_control: { type: "ephemeral" as const } }] };
+      return {
+        type: "tool_result" as const,
+        tool_use_id: toolUse.id,
+        content: [{ type: "text" as const, text: result, cache_control: { type: "ephemeral" as const } }],
+      };
     }
 
     const TIMEOUT_MS = 30_000;
@@ -85,7 +95,15 @@ export async function handlePrepareSearch(
         throw new Error("Failed to resolve file tree or file count");
       }
 
-      logger.info({ conversationId: state.conversationId, ownerRepo, distinct_embedded_file_count: dbStatus.distinct_embedded_file_count, file_count: fileCount }, "Repo status");
+      logger.info(
+        {
+          conversationId: state.conversationId,
+          ownerRepo,
+          distinct_embedded_file_count: dbStatus.distinct_embedded_file_count,
+          file_count: fileCount,
+        },
+        "Repo status",
+      );
 
       if (fileCount > FILE_COUNT_LIMIT) {
         const err = new Error(`Repository has ${fileCount} files, exceeding the limit of ${FILE_COUNT_LIMIT}`);
@@ -106,7 +124,9 @@ export async function handlePrepareSearch(
       }
 
       if (totalBytes > TOTAL_BYTES_LIMIT) {
-        const err = new Error(`Repository is ${(totalBytes / 1024).toFixed(0)} KB, exceeding the limit of ${TOTAL_BYTES_LIMIT / 1024} KB`);
+        const err = new Error(
+          `Repository is ${(totalBytes / 1024).toFixed(0)} KB, exceeding the limit of ${TOTAL_BYTES_LIMIT / 1024} KB`,
+        );
         controller.abort(err);
         throw err;
       }
@@ -126,12 +146,21 @@ export async function handlePrepareSearch(
         reason = err instanceof Error ? err.message : String(err);
       }
       logger.warn({ conversationId: state.conversationId, ownerRepo, reason }, "prepare_search failed");
-      return { type: "tool_result" as const, tool_use_id: toolUse.id, content: JSON.stringify({ error: reason }), is_error: true };
+      return {
+        type: "tool_result" as const,
+        tool_use_id: toolUse.id,
+        content: JSON.stringify({ error: reason }),
+        is_error: true,
+      };
     }
 
     await setRepoEmbeddingCount(state.conversationId, ownerRepo, distinct_embedded_file_count);
     const result = `{"files":${fileTreeJson},"distinct_embedded_file_count":${distinct_embedded_file_count}}`;
     span.setAttribute("output.value", result);
-    return { type: "tool_result" as const, tool_use_id: toolUse.id, content: [{ type: "text" as const, text: result, cache_control: { type: "ephemeral" as const } }] };
+    return {
+      type: "tool_result" as const,
+      tool_use_id: toolUse.id,
+      content: [{ type: "text" as const, text: result, cache_control: { type: "ephemeral" as const } }],
+    };
   });
 }

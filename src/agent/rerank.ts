@@ -56,6 +56,14 @@ const selectTool: Anthropic.Tool = {
   },
 };
 
+const SelectedOutputSchema = z.object({
+  selected: z.array(z.number().int().positive()),
+});
+
+const AnnotationsOutputSchema = z.object({
+  results: z.array(RankedResultSchema),
+});
+
 export async function rerankWithHaiku(
   query: string,
   results: QueryResult[],
@@ -87,9 +95,13 @@ export async function rerankWithHaiku(
     return results.slice(0, topN);
   }
 
-  const { selected } = toolUse.input as { selected: number[] };
+  const parsed = SelectedOutputSchema.safeParse(toolUse.input);
+  if (!parsed.success) {
+    logger.warn({ conversationId, issues: parsed.error.issues }, "Haiku rerank: invalid tool output, falling back");
+    return results.slice(0, topN);
+  }
   const top: QueryResult[] = [];
-  for (const index of selected) {
+  for (const index of parsed.data.selected) {
     if (top.length >= topN) break;
     const entry = results[index - 1];
     if (entry) top.push(entry);
@@ -184,11 +196,15 @@ export async function generateAnnotations(
     return results.map(({ content: _c, similarity: _s, ...r }) => ({ ...r, relevance: "", highlights: [] }));
   }
 
-  const { results: annotations } = toolUse.input as { results: RankedResult[] };
+  const parsed = AnnotationsOutputSchema.safeParse(toolUse.input);
+  if (!parsed.success) {
+    logger.warn({ conversationId, issues: parsed.error.issues }, "Haiku annotations: invalid tool output");
+    return results.map(({ content: _c, similarity: _s, ...r }) => ({ ...r, relevance: "", highlights: [] }));
+  }
 
   // Haiku doesn't receive file_url/file_path in the prompt, so merge them from the source results
   const sourceByPath = new Map(results.map((r) => [r.file_path, r]));
-  const merged = annotations.map((a) => {
+  const merged = parsed.data.results.map((a) => {
     const source = sourceByPath.get(a.file_path);
     return source ? { ...a, file_url: source.file_url } : a;
   });

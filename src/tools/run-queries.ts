@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
 
 import { deduplicateResults, buildFinalContext } from "./finalize-response";
 import type { AgentJobState, StreamCallbacks } from "../agent/agent";
@@ -7,18 +8,23 @@ import { queryRepositoryCode } from "../clients/code-librarian-client";
 import { logger } from "../lib/logger";
 import { withSpan } from "../lib/tracing";
 
+const RunQueriesInputSchema = z.object({
+  repo_url: z.string().trim().min(1),
+  sub_queries: z
+    .array(z.string().trim().min(1))
+    .min(1)
+    .max(3)
+    .transform((arr) => arr.slice(0, 3)),
+});
+
 export async function handleRunQueries(
   toolUse: Anthropic.ToolUseBlock,
   state: AgentJobState,
   callbacks: StreamCallbacks,
 ): Promise<Anthropic.ToolResultBlockParam> {
   return withSpan("run_queries", {}, async (span) => {
-    const input = toolUse.input as Record<string, unknown>;
-    const repo_url = typeof input?.repo_url === "string" ? input.repo_url.trim() : "";
-    const rawQueries = Array.isArray(input?.sub_queries) ? input.sub_queries : [];
-    const subQueries = rawQueries.filter((q): q is string => typeof q === "string" && q.trim().length > 0).slice(0, 3);
-
-    if (!repo_url || subQueries.length === 0) {
+    const parsed = RunQueriesInputSchema.safeParse(toolUse.input);
+    if (!parsed.success) {
       return {
         type: "tool_result" as const,
         tool_use_id: toolUse.id,
@@ -26,6 +32,7 @@ export async function handleRunQueries(
         is_error: true,
       };
     }
+    const { repo_url, sub_queries: subQueries } = parsed.data;
 
     const query = state.enrichedQuery ?? state.prompt;
 

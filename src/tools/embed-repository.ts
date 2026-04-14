@@ -1,10 +1,15 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
 
 import type { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { embedRepository } from "../clients/code-librarian-client";
 import { logger } from "../lib/logger";
 import { withSpan } from "../lib/tracing";
 import { isEmbedOverBudget } from "../store/budget.store";
+
+const EmbedInputSchema = z.object({
+  repo_url: z.string().trim().min(1),
+});
 
 export async function handleEmbedRepository(
   toolUse: Anthropic.ToolUseBlock,
@@ -21,10 +26,8 @@ export async function handleEmbedRepository(
       };
     }
 
-    const input = toolUse.input as Record<string, unknown>;
-    const repo_url = typeof input?.repo_url === "string" ? input.repo_url.trim() : "";
-
-    if (!repo_url) {
+    const parsed = EmbedInputSchema.safeParse(toolUse.input);
+    if (!parsed.success) {
       return {
         type: "tool_result" as const,
         tool_use_id: toolUse.id,
@@ -32,6 +35,7 @@ export async function handleEmbedRepository(
         is_error: true,
       };
     }
+    const { repo_url } = parsed.data;
 
     span.setAttribute("input.value", JSON.stringify({ repo_url }));
     logger.info({ conversationId: state.conversationId, tool: toolUse.name }, "Tool call");

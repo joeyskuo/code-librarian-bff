@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
 
 import type { AgentJobState, StreamCallbacks } from "../agent/agent";
 import { checkRepositoryStatus, getRepositoryFileTree, getRepositoryCodeSize } from "../clients/code-librarian-client";
@@ -10,17 +11,19 @@ import { getCachedToolResult, setCachedToolResult } from "../store/tool.store";
 const FILE_COUNT_LIMIT = 80;
 const TOTAL_BYTES_LIMIT = 400 * 1024;
 
+const PrepareSearchInputSchema = z.object({
+  enriched_query: z.string().trim().min(1),
+  repo_url: z.string().trim().min(1),
+});
+
 export async function handlePrepareSearch(
   toolUse: Anthropic.ToolUseBlock,
   state: AgentJobState,
   callbacks: StreamCallbacks,
 ): Promise<Anthropic.ToolResultBlockParam> {
   return withSpan("prepare_search", {}, async (span) => {
-    const input = toolUse.input as Record<string, unknown>;
-    const enriched_query = typeof input?.enriched_query === "string" ? input.enriched_query.trim() : "";
-    const repo_url = typeof input?.repo_url === "string" ? input.repo_url.trim() : "";
-
-    if (!enriched_query || !repo_url) {
+    const parsed = PrepareSearchInputSchema.safeParse(toolUse.input);
+    if (!parsed.success) {
       return {
         type: "tool_result" as const,
         tool_use_id: toolUse.id,
@@ -28,6 +31,7 @@ export async function handlePrepareSearch(
         is_error: true,
       };
     }
+    const { enriched_query, repo_url } = parsed.data;
 
     const ownerRepoMatch = /github\.com\/([^/]+\/[^/?#]+)/.exec(repo_url);
     const ownerRepo = ownerRepoMatch?.[1];

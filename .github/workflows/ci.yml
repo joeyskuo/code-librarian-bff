@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   quality:
-    name: lint, typecheck, build
+    name: lint, typecheck, test, build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -35,5 +35,7 @@ jobs:
       - run: npm run format:check
 
       - run: npm run typecheck
+
+      - run: npm run test
 
       - run: npm run build

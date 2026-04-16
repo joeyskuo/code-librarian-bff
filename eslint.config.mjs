@@ -9,7 +9,7 @@ import globals from "globals";
 
 export default tseslint.config(
   {
-    ignores: ["dist", "node_modules", "eslint.config.mjs", "**/*.d.ts"],
+    ignores: ["dist", "node_modules", "coverage", "eslint.config.mjs", "vitest.config.ts", "**/*.d.ts"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,

@@ -38,11 +38,24 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   }
 
   const message = err instanceof Error ? err.message : String(err);
-  logger.error({ requestId: req.id, err: message, path: req.path }, "Unhandled request error");
+  const status = getHttpErrorStatus(err);
 
-  res.status(500).json({
-    error: "Internal server error",
+  if (status >= 500) {
+    logger.error({ requestId: req.id, err: message, path: req.path }, "Unhandled request error");
+  }
+
+  res.status(status).json({
+    error: status >= 500 ? "Internal server error" : message,
     requestId: req.id,
-    ...(isProduction ? {} : { detail: message }),
+    ...(isProduction || status < 500 ? {} : { detail: message }),
   });
+}
+
+function getHttpErrorStatus(err: unknown): number {
+  if (err && typeof err === "object") {
+    const candidate =
+      (err as { status?: unknown; statusCode?: unknown }).status ?? (err as { statusCode?: unknown }).statusCode;
+    if (typeof candidate === "number" && candidate >= 400 && candidate < 600) return candidate;
+  }
+  return 500;
 }

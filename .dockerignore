@@ -6,6 +6,8 @@
 node_modules
 dist
 coverage
+tests
+vitest.config.ts
 .env
 .env.*
 !.env.example

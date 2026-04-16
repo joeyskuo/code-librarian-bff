@@ -13,8 +13,8 @@ export const QueryResultSchema = z.object({
   file_url: z.string(),
   content: z.string(),
   similarity: z.number(),
-  start_line: z.number().int(),
-  end_line: z.number().int(),
+  start_line: z.number().int().nullable(),
+  end_line: z.number().int().nullable(),
 });
 
 export const HighlightSchema = z.object({
@@ -36,6 +36,11 @@ export const RankedResultSchema = z.object({
 export type QueryResult = z.infer<typeof QueryResultSchema>;
 export type Highlight = z.infer<typeof HighlightSchema>;
 export type RankedResult = z.infer<typeof RankedResultSchema>;
+
+function formatRange(start: number | null, end: number | null): string {
+  if (start === null || end === null) return "(line range unknown)";
+  return `lines ${start}-${end}`;
+}
 
 // ── Step 1: Haiku rerank ──────────────────────────────────────────────────────
 // Selects the top N most relevant entries from the full deduped result set.
@@ -73,7 +78,7 @@ export async function rerankWithHaiku(
   if (results.length <= topN) return results;
 
   const resultsText = results
-    .map((r, i) => `[${i + 1}] ${r.filename} lines ${r.start_line}-${r.end_line}\n${r.content}`)
+    .map((r, i) => `[${i + 1}] ${r.filename} ${formatRange(r.start_line, r.end_line)}\n${r.content}`)
     .join("\n\n---\n\n");
 
   const response = await anthropic.messages.create({
@@ -169,7 +174,7 @@ export async function generateAnnotations(
   const resultsText = results
     .map(
       (r, i) =>
-        `[${i + 1}] ${r.filename} (${r.file_path}) url=${r.file_url} lines ${r.start_line}-${r.end_line}\n${r.content}`,
+        `[${i + 1}] ${r.filename} (${r.file_path}) url=${r.file_url} ${formatRange(r.start_line, r.end_line)}\n${r.content}`,
     )
     .join("\n\n---\n\n");
 
@@ -193,13 +198,25 @@ export async function generateAnnotations(
   const toolUse = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
   if (!toolUse) {
     logger.warn({ conversationId }, "Metadata (Annotations): no tool use, returning bare results");
-    return results.map(({ content: _c, similarity: _s, ...r }) => ({ ...r, relevance: "", highlights: [] }));
+    return results.map(({ content: _c, similarity: _s, start_line, end_line, ...r }) => ({
+      ...r,
+      start_line: start_line ?? 0,
+      end_line: end_line ?? 0,
+      relevance: "",
+      highlights: [],
+    }));
   }
 
   const parsed = AnnotationsOutputSchema.safeParse(toolUse.input);
   if (!parsed.success) {
     logger.warn({ conversationId, issues: parsed.error.issues }, "Haiku annotations: invalid tool output");
-    return results.map(({ content: _c, similarity: _s, ...r }) => ({ ...r, relevance: "", highlights: [] }));
+    return results.map(({ content: _c, similarity: _s, start_line, end_line, ...r }) => ({
+      ...r,
+      start_line: start_line ?? 0,
+      end_line: end_line ?? 0,
+      relevance: "",
+      highlights: [],
+    }));
   }
 
   // Haiku doesn't receive file_url/file_path in the prompt, so merge them from the source results

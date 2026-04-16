@@ -3,7 +3,7 @@ import { type QueryResult, type RankedResult } from "../agent/rerank";
 export function deduplicateResults(results: QueryResult[]): QueryResult[] {
   const seen = new Set<string>();
   return results.filter((r) => {
-    const key = `${r.file_path}:${r.start_line}:${r.end_line}`;
+    const key = `${r.file_path}:${r.start_line ?? ""}:${r.end_line ?? ""}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
